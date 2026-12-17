@@ -39,9 +39,15 @@ token() { cfg daemon.token; }
 alive() { curl -s --max-time 1 "$(web_url)health" 2>/dev/null | grep -q '"service":"kuaqunfa"'; }
 api() { curl -s --max-time 4 -H "X-Token: $(token)" "$(web_url)${1}"; }
 
+cmd_install() { echo "开始安装「快群发」后台服务（按终端提示操作，仅需一次）…"; echo; bash "${ROOT}/scripts/install.sh" "$@"; }
 cmd_start() {
   if alive; then echo "✓ 服务已在运行：$(web_url)"; return 0; fi
-  if [ ! -f "$PLIST" ]; then echo "✗ 尚未安装后台服务：请先执行 bash scripts/install.sh"; return 1; fi
+  if [ ! -f "$PLIST" ]; then
+    echo "尚未安装后台服务，自动进入安装流程…"
+    bash "${ROOT}/scripts/install.sh" || return 1
+    sleep 0.5
+    if alive; then echo "✓ 已启动：$(web_url)"; return 0; fi
+  fi
   launchctl kickstart -k "gui/${UID_NUM}/${LABEL}" 2>/dev/null || launchctl bootstrap "gui/${UID_NUM}" "$PLIST" 2>/dev/null || true
   local i
   for i in 1 2 3 4 5 6; do sleep 0.5; if alive; then echo "✓ 已启动：$(web_url)"; return 0; fi; done
@@ -56,9 +62,15 @@ cmd_restart() { cmd_stop; sleep 0.6; cmd_start; }
 cmd_web() {
   local url; url="$(web_url)"
   if [ "${1:-}" = "--print" ]; then echo "$url"; return 0; fi
+  if ! alive && [ ! -f "$PLIST" ]; then
+    echo "首次使用：先完成一次安装（按终端提示操作，之后每次只需要 kqf web）"
+    echo
+    bash "${ROOT}/scripts/install.sh" || return 1
+    sleep 0.6
+  fi
   if ! alive; then echo "后台服务未响应，尝试启动…"; cmd_start >/dev/null 2>&1 || true; sleep 0.5; fi
   if alive; then echo "打开 Web 控制台：${C_B}${url}${C_N}  （本机浏览器会自动免密进入）"; open "$url"
-  else echo "${C_R}✗ 服务未运行${C_N}：请先执行 ${C_B}kqf start${C_N} 或 bash scripts/install.sh"; echo "  地址：${url}"; return 1; fi
+  else echo "${C_R}✗ 服务未运行${C_N}：请先执行 ${C_B}kqf start${C_N}（任意目录均可）"; echo "  地址：${url}"; return 1; fi
 }
 
 cmd_status() {
@@ -111,9 +123,10 @@ usage() {
 
 常用
   kqf            进入交互式菜单（配置素材群/群名单/预演/开始/定时/日志/部署）
-  kqf web        打开 Web 控制台（本机浏览器自动免密进入；加 --print 只打印地址）
+  kqf install    首次安装（任意目录可执行；按提示授权即可，仅需一次）
+  kqf web        打开 Web 控制台（未安装会自动先引导安装；--print 只打印地址）
   kqf status     查看运行状态：任务、进度、授权、发送保护、Web 地址
-  kqf start      启动后台服务      kqf stop    停止后台服务      kqf restart  重启
+  kqf start      启动服务（未安装自动安装）  kqf stop  停止  kqf restart 重启
   kqf token      查看访问令牌（另一台电脑远程连接 Web 控制台时填它）
   kqf logs [n]   查看最近任务日志（默认 40 行）
 
@@ -123,9 +136,9 @@ usage() {
   kqf uninstall  卸载后台常驻服务（保留配置、群名单与进度）
   kqf help       显示本帮助
 
-第一次使用
-  1. 安装： bash scripts/install.sh   （编译、生成令牌、引导系统授权、安装后台服务并注册 kqf 命令）
-  2. 打开： kqf web                    （或浏览器访问 http://发送机IP:18890/ 自动免密进入）
+第一次使用（任意目录都行，不必 cd 到项目目录）
+  1. 安装： kqf install   （或直接 kqf web 会自动先引导安装；按提示完成系统授权，仅需一次）
+  2. 打开： kqf web       （本机自动免密进入；也可浏览器访问 http://发送机IP:18890/）
   3. 按页面「新手引导」6 步：环境自检 → 素材群 → 群名单 → 预演 → 演练一轮 → 控制台开始/定时
   4. 另一台电脑远程：浏览器打开 Web 地址选「远程连接」，令牌用 kqf token 查看
 GUIDE
@@ -133,6 +146,7 @@ GUIDE
 
 case "${1:-menu}" in
   ""|menu) exec "${ROOT}/menu.sh" ;;
+  install) shift; cmd_install "$@" ;;
   web) shift; cmd_web "${1:-}" ;;
   start) cmd_start ;;
   stop) cmd_stop ;;
