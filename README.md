@@ -86,7 +86,7 @@ git clone https://github.com/xianzhen2008-dotcom/kuaqunfa.git && cd kuaqunfa && 
 | `kqf start` / `kqf stop` / `kqf restart` | 启停 / 重启后台常驻服务 |
 | `kqf token` | 查看访问令牌（远程连接 Web 用） |
 | `kqf logs [n]` | 查看最近任务日志（默认 40 行） |
-| `kqf check` | 检查环境与系统授权（辅助功能 / 屏幕录制 / 企业微信） |
+| `kqf check` | 检查环境与系统授权（设备控制和数据访问（辅助功能） / 录屏与系统录音（屏幕录制） / 企业微信） |
 | `kqf update` | 拉取最新代码、重新编译并重启服务 |
 | `kqf uninstall` | 卸载后台服务（保留配置、名单与进度） |
 | `kqf help` | 显示完整中文命令行引导 |
@@ -132,7 +132,7 @@ git clone https://github.com/xianzhen2008-dotcom/kuaqunfa.git && cd kuaqunfa && 
 - 页面结构：左侧导航「开始 · 新手引导 / 工作区 · 控制台、群名单、参数设置、运行日志 / 部署 · 部署指南」，顶栏实时显示「空闲/运行中」与发送保护状态。
 - **新手引导 6 步**（每步自动检测完成状态，当前步骤才展开操作）：
   1. 连接发送机（自动完成，显示发送机名与地址）
-  2. 环境自检：企业微信运行、辅助功能授权、屏幕录制授权三项实时徽章 + 未通过时的授权指引与「重新检测」
+  2. 环境自检：企业微信运行、设备控制和数据访问（辅助功能）授权、录屏与系统录音（屏幕录制）授权三项实时徽章 + 未通过时的授权指引与「重新检测」
   3. 设置素材群名称（保存到配置）
   4. 导入群名单（粘贴或上传 txt，保存自动去重）
   5. 预演发送计划（待发群数 / 分几轮 / 预计耗时 / 首轮名单）
@@ -175,7 +175,7 @@ git clone https://github.com/xianzhen2008-dotcom/kuaqunfa.git && cd kuaqunfa && 
 ```
 
 - **为什么这样隔离**：发送机只跑企微 + wcbot daemon，没有人工碰键鼠，就不会出现「人工操作打断/误触」；控制机随时发指令。发送机 24 小时开着，任务按 `--at` 定时或随时 `start`。
-- **发送机部署（一键）**：把项目放到发送机后执行 `bash scripts/install.sh`（先 `--dry-run` 看步骤）。它会：① 编译；② 初始化 config/token（`config.json → daemon.token` 随机生成）；③ 打开系统设置引导你把 `bin/wcbot` 加入「辅助功能」「屏幕录制」并循环复检；④ 写入 `~/Library/LaunchAgents/com.wcbot.daemon.plist`（`RunAtLoad + KeepAlive`，崩溃/重启自动拉起）；⑤ 可选 `sudo pmset -a sleep 0 disksleep 0 displaysleep 1 womp 1`（系统不休眠、屏幕可熄灭）；⑥ 打印控制机连接命令。卸载：`bash scripts/uninstall.sh`。
+- **发送机部署（一键）**：把项目放到发送机后执行 `bash scripts/install.sh`（先 `--dry-run` 看步骤）。它会：① 编译；② 初始化 config/token（`config.json → daemon.token` 随机生成）；③ 打开系统设置引导你把 `bin/wcbot` 加入「设备控制和数据访问（辅助功能）」「录屏与系统录音（屏幕录制）」并循环复检；④ 写入 `~/Library/LaunchAgents/com.wcbot.daemon.plist`（`RunAtLoad + KeepAlive`，崩溃/重启自动拉起）；⑤ 可选 `sudo pmset -a sleep 0 disksleep 0 displaysleep 1 womp 1`（系统不休眠、屏幕可熄灭）；⑥ 打印控制机连接命令。卸载：`bash scripts/uninstall.sh`。
 - **控制机用法**（把项目拷过去，或用同一个 `bin/wcbot`；token 从发送机 `config.json` 的 `daemon.token` 拿）：
 
 ```bash
@@ -193,8 +193,8 @@ git clone https://github.com/xianzhen2008-dotcom/kuaqunfa.git && cd kuaqunfa && 
 ```
 
 - **发送机 HTTP 接口**（`curl -H "X-Token: <TOKEN>"`）：`GET /status`、`GET /log?n=40`、`POST /start`（JSON：`{"at":"22:30","rounds":1,"perRound":9,"yes":true,"dry":false,"noSend":false,"reset":false}`）、`POST /stop`、`POST /risk_reset`。无/错 Token 一律 401；`bind` 默认 `0.0.0.0`（局域网用），更安全可改 `127.0.0.1` 走 SSH 隧道，或装 Tailscale 只在虚拟网内用。**不要把这个端口映射到公网**。
-- **24 小时息屏运行要点**：① 系统设置 → 锁定屏幕：关闭「进入睡眠或屏幕保护后要求输入密码」（否则息屏=锁屏，合成键鼠送不到界面）；② 允许屏幕 1 分钟熄灭（`pmset displaysleep 1`），系统永不休眠（`sleep 0`）；③ 任务期间脚本自带 `caffeinate -i` 防睡；④ LaunchAgent 开机/崩溃自拉起，但重启后需已登录（企微登录态 + 用户会话还在；开了 FileVault/未自动登录则要人工登录一次）；⑤ 发送机别装自动锁屏/勿扰勿扰无关，保持企微窗口可见（不要最小化）。`wcbot check` 可随时验证辅助功能权限和企微窗口状态。
-- **关于「自动获得权限」**：macOS 的辅助功能/屏幕录制属 TCC 隐私授权，**任何脚本都不能自动勾选**（也不是脚本该绕的东西）；`install.sh` 能做的是打开对应设置页、给出要拖入的精确路径、循环自检直到通过。要真正无人值守批量化，正规做法是用企业 MDM 的 PPPC 配置描述文件下发权限（需公司 IT 配合）。
+- **24 小时息屏运行要点**：① 系统设置 → 锁定屏幕：关闭「进入睡眠或屏幕保护后要求输入密码」（否则息屏=锁屏，合成键鼠送不到界面）；② 允许屏幕 1 分钟熄灭（`pmset displaysleep 1`），系统永不休眠（`sleep 0`）；③ 任务期间脚本自带 `caffeinate -i` 防睡；④ LaunchAgent 开机/崩溃自拉起，但重启后需已登录（企微登录态 + 用户会话还在；开了 FileVault/未自动登录则要人工登录一次）；⑤ 发送机别装自动锁屏/勿扰勿扰无关，保持企微窗口可见（不要最小化）。`wcbot check` 可随时验证设备控制和数据访问（辅助功能）权限和企微窗口状态。
+- **关于「自动获得权限」**：macOS 的设备控制和数据访问（辅助功能）/录屏与系统录音（屏幕录制）属 TCC 隐私授权，**任何脚本都不能自动勾选**（也不是脚本该绕的东西）；`install.sh` 能做的是打开对应设置页、给出要拖入的精确路径、循环自检直到通过。要真正无人值守批量化，正规做法是用企业 MDM 的 PPPC 配置描述文件下发权限（需公司 IT 配合）。
 - **GitHub 打包发布清单**（已就绪）：`.gitignore` 已排除 `config.json`、`groups.txt`、`message.json`、`data/`、日志与本地编译产物（**内含 token/群名单/消息记录/客户数据，绝不能提交**）；仓库保留 `main.swift`、`bin` 构建脚本、`config.example.json`、`message.example.json`、`groups.example.txt`、`menu.sh`、`scripts/install.sh`、`scripts/uninstall.sh`、README 即可。他人 clone 后：`bash scripts/install.sh` 一步完成编译+配置+权限引导+常驻服务。发布前建议 `git init && git add . && git status` 核对无敏感文件，再决定是否加 LICENSE；另外在 README 顶部保留合规提示：本工具是 UI 自动化脚本，可能违反企业微信服务协议并有封号风险，仅限自有账号测试/研究，使用后果自负。
 - **限制与提醒**：两台机需在同一局域网或 Tailscale；daemon 以当前用户 GUI 会话运行（LaunchAgent 的 GUI domain），所以发送机要处于已登录桌面（可锁屏关闭密码但不要注销/关机）；如果重启后未自动登录，daemon 拉起的任务会因无 GUI 会话/未登录企微而失败，`status` 里能看到日志。
 
@@ -223,13 +223,13 @@ wecom-group-rpa/
 ## 一、一次性准备
 
 1. 登录企业微信桌面端，主窗口保持打开（不要最小化）。
-2. **授权辅助功能**：`系统设置 → 隐私与安全性 → 辅助功能`，勾选运行本工具的程序（把 `bin/wcbot` 拖进去，或在「终端」里跑就勾「终端」）；`屏幕录制` 同样勾上（截屏校验标题用）。
+2. **授权设备控制和数据访问（辅助功能）**：`系统设置 → 隐私与安全性 → 设备控制和数据访问（辅助功能）`，勾选运行本工具的程序（把 `bin/wcbot` 拖进去，或在「终端」里跑就勾「终端」）；`录屏与系统录音（屏幕录制）` 同样勾上（截屏校验标题用）。
 3. 检查环境：
 
 ```bash
 cd wecom-group-rpa
 ./bin/wcbot check
-# 期望输出：辅助功能权限：已授权 ✓ / 企业微信：运行中，窗口 xxx 位置(x,y) 尺寸 1060x752
+# 期望输出：设备控制和数据访问（辅助功能）权限：已授权 ✓ / 企业微信：运行中，窗口 xxx 位置(x,y) 尺寸 1060x752
 ```
 
 4. 复制配置：`cp config.example.json config.json`，复制消息：`cp message.example.json message.json`，群名单：写好 `groups.txt`（一行一个群名，800 行）。

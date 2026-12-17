@@ -537,10 +537,10 @@ function viewHome(){
   var permOk = perm.ax && perm.screen && perm.wecom;
   var d2 = '<div class="notice info">发送机需要完成两项系统授权才能操作企业微信界面，以及确认企业微信已登录。</div>'
     +'<div class="check-row"><span>企业微信已登录并运行</span>'+(perm.wecom?'<span class="tag ok">已就绪</span>':'<span class="tag no">未检测到</span>')+'</div>'
-    +'<div class="check-row"><span>辅助功能授权（模拟点击与键盘）</span>'+(perm.ax?'<span class="tag ok">已授权</span>':'<span class="tag no">未授权</span>')+'</div>'
-    +'<div class="check-row"><span>屏幕录制授权（读取界面与校验）</span>'+(perm.screen?'<span class="tag ok">已授权</span>':'<span class="tag no">未授权</span>')+'</div>';
+    +'<div class="check-row"><span>设备控制和数据访问（辅助功能）授权（模拟点击与键盘）</span>'+(perm.ax?'<span class="tag ok">已授权</span>':'<span class="tag no">未授权</span>')+'</div>'
+    +'<div class="check-row"><span>录屏与系统录音（屏幕录制）授权（读取界面与校验）</span>'+(perm.screen?'<span class="tag ok">已授权</span>':'<span class="tag no">未授权</span>')+'</div>';
   if(!permOk){
-    d2+='<div class="notice gray"><b>授权方法（只需一次）：</b>在发送机上打开 系统设置 → 隐私与安全性 →「辅助功能」和「屏幕录制」，点左下角「+」把项目里的 <span class="mono">bin/wcbot</span> 加进去并勾选（或重新运行 <span class="mono">bash scripts/install.sh</span>，它会自动打开这两个设置页并带你完成）。完成后点下方「重新检测」。</div>'
+    d2+='<div class="notice gray"><b>授权方法（只需一次）：</b>在发送机上打开 系统设置 → 隐私与安全性 →「设备控制和数据访问（辅助功能）」和「录屏与系统录音（屏幕录制）」，点左下角「+」把项目里的 <span class="mono">bin/wcbot</span> 加进去并勾选（或重新运行 <span class="mono">bash scripts/install.sh</span>，它会自动打开这两个设置页并带你完成）。完成后点下方「重新检测」。</div>'
       +'<button class="btn primary sm" id="btnPermCheck">重新检测</button>';
   } else { d2+='<div class="notice info">环境自检通过，可以继续。</div>'; }
   h+=stepCard(1, steps, cur, permOk ? '环境自检通过' : '请先完成系统授权', '', d2);
@@ -746,7 +746,7 @@ function viewDeploy(){
 '1. 获取项目：git clone https://github.com/xianzhen2008-dotcom/kuaqunfa.git && cd kuaqunfa',
 '2. 一键安装：bash scripts/install.sh    # 自动选空闲端口(默认18900起)、生成令牌、引导授权、装 LaunchAgent、注册 kqf 命令',
 '   - 自动编译 bin/wcbot、缺省创建 config.json 并在 daemon.token 生成访问令牌',
-'   - 引导把 <项目>/bin/wcbot 加入 系统设置→隐私与安全性→辅助功能、屏幕录制（需人工点确认）',
+'   - 引导把 <项目>/bin/wcbot 加入 系统设置→隐私与安全性→设备控制和数据访问（辅助功能）、录屏与系统录音（屏幕录制）（需人工点确认）',
 '   - 写入 ~/Library/LaunchAgents/com.wcbot.daemon.plist（RunAtLoad+KeepAlive，常驻）',
 '   - 询问是否设置 pmset：系统不休眠、屏幕 1 分钟熄灭（需 sudo）',
 '   - 端口被占用时：WCBOT_PORT=28901 bash scripts/install.sh',
@@ -785,7 +785,7 @@ function viewDeploy(){
 '- 绑定地址默认 auto：只监听 Tailscale 或局域网私有 IP；0.0.0.0 与公网 IP 会被拒绝启动（除非 --allow-any-bind）',
 '- 跨网用 Tailscale（自动监听其地址，公网不可达）；或 bind=127.0.0.1 + SSH 隧道；选装 bash scripts/firewall.sh on',
 '- 不要把 18900 映射到公网；令牌错 5 次/分钟封禁 120 秒；换令牌改 config.json daemon.token 后重启服务',
-'- 系统授权（辅助功能/屏幕录制）必须在发送机人工确认，脚本无法绕过；MDM/PPPC 可批量下发',
+'- 系统授权（设备控制和数据访问（辅助功能）/录屏与系统录音（屏幕录制））必须在发送机人工确认，脚本无法绕过；MDM/PPPC 可批量下发',
 '- 24 小时运行：关闭锁屏密码要求（系统设置→锁定屏幕），保持已登录且企业微信窗口不最小化',
 '- 只向同意接收消息的客户群发送，遵守企业微信服务协议与群发频率规则',
 ''
@@ -821,7 +821,7 @@ function viewDeploy(){
     +'<tr><th style="width:200px">现象</th><th>处理方法</th></tr>'
     +'<tr><td>打不开控制台 / 一直转圈</td><td>确认发送机后台服务在运行：发送机终端执行 <span class="mono">./bin/wcbot check</span>；确认两台机器在同一网络；端口被占用时用 <span class="mono">WCBOT_PORT</span> 重新安装。</td></tr>'
     +'<tr><td>提示令牌不正确</td><td>打开发送机 <span class="mono">config.json</span> 查看 <span class="mono">daemon.token</span>，重新输入；改令牌后需重启服务（重新运行 install.sh 或重启 Mac）。</td></tr>'
-    +'<tr><td>环境自检未通过</td><td>在发送机打开 系统设置 → 隐私与安全性 →「辅助功能」「屏幕录制」，把项目里的 <span class="mono">bin/wcbot</span> 加进去并勾选，再点「重新检测」。</td></tr>'
+    +'<tr><td>环境自检未通过</td><td>在发送机打开 系统设置 → 隐私与安全性 →「设备控制和数据访问（辅助功能）」「录屏与系统录音（屏幕录制）」，把项目里的 <span class="mono">bin/wcbot</span> 加进去并勾选，再点「重新检测」。</td></tr>'
     +'<tr><td>提示找不到素材群 / 圈选失败</td><td>确认素材群名称与企业微信里完全一致（能搜索到）；群里有本轮要发的文案与素材；发送机企业微信已登录且窗口未最小化。</td></tr>'
     +'<tr><td>状态显示「已暂停待处理」</td><td>人工查看企业微信界面是否有提示、账号是否正常；确认无异常后在控制台点「已核实，恢复发送」（或接口 POST /risk_reset）。</td></tr>'
     +'<tr><td>想全部重发一遍</td><td>到「群名单」页点击「清空发送进度」，再重新开始。已发过的群同一内容当天会自动跳过，清空后可重新发。</td></tr>'

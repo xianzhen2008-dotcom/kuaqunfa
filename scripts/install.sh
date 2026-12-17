@@ -50,7 +50,7 @@ if [ "$DRY" = "1" ]; then
   say "[dry-run] 计划执行："
   say "  1. swiftc -O main.swift -o bin/wcbot"
   say "  2. 确保 config.json（缺则复制 config.example.json）并写入 daemon.port=${PORT} / token"
-  say "  3. 弹出「辅助功能」「屏幕录制」设置页，把 ${BIN} 加进去，循环复检直到通过"
+  say "  3. 弹出「设备控制和数据访问（辅助功能）」「录屏与系统录音（屏幕录制）」设置页，把 ${BIN} 加进去，循环复检直到通过"
   say "  4. 写 ${PLIST} 并 launchctl bootstrap gui/${UID_NUM}（RunAtLoad+KeepAlive，崩溃自启、开机自启）"
   say "  5. 安全：默认只监听 Tailscale 或局域网私有 IP（拒绝 0.0.0.0/公网绑定），可选启用 pf 端口防火墙"
   say "  6. 可选 sudo pmset -a sleep 0 disksleep 0 displaysleep 1 womp 1（系统不睡、屏幕可熄）"
@@ -89,23 +89,23 @@ say "✓ 端口 ${PORT}，token=${TOKEN:0:6}…（完整值在 ${CFG} 的 daemon
 
 say "== 3/5 权限引导（macOS 不允许脚本绕过，需要你手动勾两下）=="
 if ! "${BIN}" check >/dev/null 2>&1; then
-  say "需要把下面这个文件加入「系统设置 → 隐私与安全性 → 辅助功能」（点左下 + 或把它拖进列表）："
+  say "需要把下面这个文件加入「系统设置 → 隐私与安全性 → 设备控制和数据访问（辅助功能）」（点左下 + 或把它拖进列表）："
   say "    ${BIN}"
-  open "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility" 2>/dev/null || true
+  open "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_Accessibility" 2>/dev/null || true
   while ! "${BIN}" check >/dev/null 2>&1; do
     printf "勾选/拖入完成后按回车复检（Ctrl+C 退出）："; read -r _ || true
   done
 fi
-say "✓ 辅助功能已授权"
+say "✓ 设备控制和数据访问（辅助功能）已授权"
 if ! "${BIN}" shot "/tmp/wcbot_perm_check.png" >/dev/null 2>&1; then
-  say "需要把同一个文件加入「屏幕录制」列表：${BIN}"
-  open "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture" 2>/dev/null || true
+  say "需要把同一个文件加入「录屏与系统录音（屏幕录制）」列表：${BIN}"
+  open "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_ScreenCapture" 2>/dev/null || true
   while ! "${BIN}" shot "/tmp/wcbot_perm_check.png" >/dev/null 2>&1; do
     printf "勾选/拖入后按回车复检（部分版本需要退出重开系统设置）："; read -r _ || true
   done
 fi
 rm -f /tmp/wcbot_perm_check.png
-say "✓ 屏幕录制已授权"
+say "✓ 录屏与系统录音（屏幕录制）已授权"
 say "注意：若你是从已授权「终端」里运行的，上面的自检可能借了终端的权限；为让 launchd 启动的 wcbot 也能操作，请务必按上面提示把 ${BIN} 本体也加入两个列表。"
 
 say "== 4/5 安装常驻控制服务（LaunchAgent：${LABEL}）=="
@@ -154,14 +154,14 @@ except Exception: print(0)')"
 try: print(1 if json.load(sys.stdin).get("perm",{}).get("screen") else 0)
 except Exception: print(0)')"
     if [ "${ax}" = "1" ] && [ "${scr}" = "1" ]; then
-      say "✓ 守护进程授权通过：辅助功能 ✓  屏幕录制 ✓"
+      say "✓ 守护进程授权通过：设备控制和数据访问（辅助功能） ✓  录屏与系统录音（屏幕录制） ✓"
       return 0
     fi
-    say "守护进程当前：辅助功能 $([ "${ax}" = "1" ] && echo ✓ || echo ✗未授权)  屏幕录制 $([ "${scr}" = "1" ] && echo ✓ || echo ✗未授权)"
+    say "守护进程当前：设备控制和数据访问（辅助功能） $([ "${ax}" = "1" ] && echo ✓ || echo ✗未授权)  录屏与系统录音（屏幕录制） $([ "${scr}" = "1" ] && echo ✓ || echo ✗未授权)"
     say "请打开 系统设置→隐私与安全性，把下面这个文件加入对应列表并勾选（点 + 选择它；若已在列表，先减号移除再重新添加）："
     say "    ${ROOT}/bin/wcbot"
-    [ "${ax}" = "0" ] && open "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility" 2>/dev/null || true
-    [ "${scr}" = "0" ] && open "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture" 2>/dev/null || true
+    [ "${ax}" = "0" ] && open "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_Accessibility" 2>/dev/null || true
+    [ "${scr}" = "0" ] && open "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_ScreenCapture" 2>/dev/null || true
     printf "加入并勾选后按回车复检（Ctrl+C 退出安装）："; read -r _ || true
     launchctl kickstart -k "gui/${UID_NUM}/${LABEL}" >/dev/null 2>&1 || true
     sleep 1.5
