@@ -6,14 +6,39 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "${ROOT}" || exit 1
 BIN="${ROOT}/bin/wcbot"
 CFG="${ROOT}/config.json"
+TS_IP="$(command -v tailscale >/dev/null 2>&1 && tailscale ip -4 2>/dev/null | head -1 || true)"
+LAN_IP="$(ipconfig getifaddr en0 2>/dev/null || ipconfig getifaddr en1 2>/dev/null || true)"
+IP="${TS_IP:-${LAN_IP:-127.0.0.1}}"
+probe_port() {
+  python3 - "$1" "$2" <<'PY'
+import http.server, socket, sys, threading
+port, ip = int(sys.argv[1]), sys.argv[2]
+class H(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200); self.end_headers(); self.wfile.write(b"ok")
+    def log_message(self, *a): pass
+try:
+    srv = http.server.ThreadingHTTPServer((ip, port), H)
+except Exception:
+    print("busy"); sys.exit(0)
+t = threading.Thread(target=srv.serve_forever, daemon=True); t.start()
+try:
+    s = socket.create_connection((ip, port), timeout=1.2); print("ok"); s.close()
+except Exception:
+    print("blocked")
+finally:
+    srv.shutdown()
+PY
+}
 if [ -n "${WCBOT_PORT:-}" ]; then
   PORT="${WCBOT_PORT}"
 else
   PORT=""
-  for _p in 18890 18891 18892 18893 18894 18895 18900 18901; do
-    if ! lsof -nP -iTCP:"${_p}" -sTCP:LISTEN >/dev/null 2>&1; then PORT="${_p}"; break; fi
+  for _p in 18900 18901 18902 18903 18904 18905 28900 28890 28891; do
+    if lsof -nP -iTCP:"${_p}" -sTCP:LISTEN >/dev/null 2>&1; then continue; fi
+    if [ "$(probe_port "${_p}" "${IP}")" = "ok" ]; then PORT="${_p}"; break; fi
   done
-  PORT="${PORT:-18890}"
+  PORT="${PORT:-18900}"
 fi
 LABEL="com.wcbot.daemon"
 PLIST="$HOME/Library/LaunchAgents/${LABEL}.plist"
@@ -144,9 +169,6 @@ cat <<'TIP'
   · 脚本运行本身有 caffeinate -i，不会在任务期间睡；守护进程常驻由 LaunchAgent 保证
 TIP
 
-TS_IP="$(command -v tailscale >/dev/null 2>&1 && tailscale ip -4 2>/dev/null | head -1 || true)"
-LAN_IP="$(ipconfig getifaddr en0 2>/dev/null || ipconfig getifaddr en1 2>/dev/null || true)"
-IP="${TS_IP:-${LAN_IP:-本机IP}}"
 say "网络：$([ -n "${TS_IP}" ] && echo '检测到 Tailscale，服务将只监听 Tailscale 地址（公网与普通局域网均不可达）' || echo '未检测到 Tailscale，服务将只监听局域网私有地址；跨网远程建议安装 Tailscale 后重跑本脚本')"
 say ""
 say "==================== 完成 ===================="

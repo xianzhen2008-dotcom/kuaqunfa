@@ -24,7 +24,7 @@ PY
 }
 web_url() {
   local port bind ip ts lan
-  port="$(cfg daemon.port)"; port="${port:-18890}"
+  port="$(cfg daemon.port)"; port="${port:-18900}"
   bind="$(cfg daemon.bind)"
   if [ -z "$bind" ] || [ "$bind" = "auto" ]; then
     ts="$(command -v tailscale >/dev/null 2>&1 && tailscale ip -4 2>/dev/null | head -1 || true)"
@@ -36,8 +36,8 @@ web_url() {
   echo "http://${ip}:${port}/"
 }
 token() { cfg daemon.token; }
-alive() { curl -s --max-time 1 "$(web_url)health" 2>/dev/null | grep -q '"service":"kuaqunfa"'; }
-api() { curl -s --max-time 4 -H "X-Token: $(token)" "$(web_url)${1}"; }
+alive() { curl --noproxy '*' -s --max-time 1 "$(web_url)health" 2>/dev/null | grep -q '"service":"kuaqunfa"'; }
+api() { curl --noproxy '*' -s --max-time 4 -H "X-Token: $(token)" "$(web_url)${1}"; }
 
 cmd_install() { echo "开始安装「快群发」后台服务（按终端提示操作，仅需一次）…"; echo; bash "${ROOT}/scripts/install.sh" "$@"; }
 cmd_start() {
@@ -69,7 +69,7 @@ cmd_web() {
     sleep 0.6
   fi
   if ! alive; then echo "后台服务未响应，尝试启动…"; cmd_start >/dev/null 2>&1 || true; sleep 0.5; fi
-  if alive; then echo "打开 Web 控制台：${C_B}${url}${C_N}  （本机浏览器会自动免密进入）"; open "$url"
+  if alive; then echo "打开 Web 控制台：${C_B}${url}${C_N}  （本机浏览器会自动免密进入）"; echo "  若浏览器打不开：请把局域网地址（10.x / 192.168.x / 100.64.x）加入代理工具直连白名单"; open "$url"
   else echo "${C_R}✗ 服务未运行${C_N}：请先执行 ${C_B}kqf start${C_N}（任意目录均可）"; echo "  地址：${url}"; return 1; fi
 }
 
@@ -111,7 +111,7 @@ cmd_update() {
   else echo "（当前不是 git 仓库，跳过拉取，仅重新编译）"; fi
   echo "重新编译…"; swiftc -O "${ROOT}/main.swift" -o "${BIN}" || { echo "✗ 编译失败"; return 1; }
   if [ -f "$PLIST" ]; then launchctl kickstart -k "gui/${UID_NUM}/${LABEL}" 2>/dev/null || true; sleep 1; fi
-  echo "✓ 更新完成，当前版本：$(curl -s --max-time 2 "$(web_url)health" | python3 -c 'import json,sys
+  echo "✓ 更新完成，当前版本：$(curl --noproxy '*' -s --max-time 2 "$(web_url)health" | python3 -c 'import json,sys
 try: print(json.load(sys.stdin).get("version","?"))
 except Exception: print("?")')"
 }
@@ -138,7 +138,7 @@ usage() {
 
 第一次使用（任意目录都行，不必 cd 到项目目录）
   1. 安装： kqf install   （或直接 kqf web 会自动先引导安装；按提示完成系统授权，仅需一次）
-  2. 打开： kqf web       （本机自动免密进入；也可浏览器访问 http://发送机IP:18890/）
+  2. 打开： kqf web       （本机自动免密进入；也可浏览器访问 http://发送机IP:18900/）
   3. 按页面「新手引导」6 步：环境自检 → 素材群 → 群名单 → 预演 → 演练一轮 → 控制台开始/定时
   4. 另一台电脑远程：浏览器打开 Web 地址选「远程连接」，令牌用 kqf token 查看
 GUIDE

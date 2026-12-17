@@ -214,7 +214,7 @@ pre.log{background:#0b1220;color:#d5e2f7;border-radius:12px;padding:14px 16px;fo
           <h4>远程连接</h4>
           <p>在另一台电脑的浏览器打开本页，输入发送机的访问令牌即可远程控制。</p>
           <label class="f">服务地址</label>
-          <input type="text" id="cBase" placeholder="http://发送机IP:18890">
+          <input type="text" id="cBase" placeholder="http://发送机IP:18900">
           <label class="f">访问令牌</label>
           <input type="password" id="cToken" placeholder="daemon.token">
           <button class="btn w-full" id="cBtn" style="margin-top:12px">连接发送机</button>
@@ -302,7 +302,7 @@ function toast(msg, ok){
   var t=$('toast'); t.textContent=msg; t.style.background = ok===false ? '#b91c1c' : '#0f172a';
   t.classList.add('show'); clearTimeout(toast._t); toast._t=setTimeout(function(){ t.classList.remove('show'); }, 2600);
 }
-function defaultBase(){ return (location.protocol==='http:'||location.protocol==='https:') ? location.origin : 'http://127.0.0.1:18890'; }
+function defaultBase(){ return (location.protocol==='http:'||location.protocol==='https:') ? location.origin : 'http://127.0.0.1:18900'; }
 function fmtTime(ts){ if(!ts) return '-'; var d=new Date(ts*1000); function p(n){return n<10?'0'+n:''+n;} return p(d.getHours())+':'+p(d.getMinutes())+':'+p(d.getSeconds()); }
 function riskLabel(level){ return level==='halt' ? '已暂停待处理' : (level==='degraded' ? '仅文字保护模式' : '发送保护正常'); }
 function riskPillClass(level){ return level==='halt' ? 'pill halt' : (level==='degraded' ? 'pill deg' : 'pill ok'); }
@@ -378,7 +378,7 @@ function showConnect(err){
     $('wLocalHint').textContent='点击后自动完成本机连接（仅发送机本机浏览器可用）';
   } else {
     $('wLocalBtn').disabled=true;
-    $('wLocalHint').textContent='当前是本地文件预览；请在发送机浏览器打开 http://发送机IP:18890/ 使用本机免密。';
+    $('wLocalHint').textContent='当前是本地文件预览；请在发送机浏览器打开 http://发送机IP:18900/ 使用本机免密。';
   }
   $('wHelp').onclick=function(){ $('connect').classList.add('hidden'); S.tab='deploy'; if(!S.status){ toast('连接后可在「部署指南」查看完整步骤'); } else { render(); } };
 }
@@ -410,7 +410,7 @@ function tryConnect(){
 function startLocalLogin(silent){
   $('wLocalHint').textContent='正在检测本机环境…';
   doLocalLogin(silent).catch(function(e){
-    $('wLocalHint').innerHTML = '<span style="color:#b45309">未通过本机免密：' + esc(e.message||'需在发送机本机浏览器打开') + '。请确认使用 http://发送机IP:18890/ 在发送机本机打开，或改用右侧访问令牌连接。</span>';
+    $('wLocalHint').innerHTML = '<span style="color:#b45309">未通过本机免密：' + esc(e.message||'需在发送机本机浏览器打开') + '。请确认使用 http://发送机IP:18900/ 在发送机本机打开，或改用右侧访问令牌连接。</span>';
   });
 }
 
@@ -744,14 +744,14 @@ function viewDeploy(){
 '',
 '## 发送机部署步骤',
 '1. 获取项目：git clone https://github.com/xianzhen2008-dotcom/kuaqunfa.git && cd kuaqunfa',
-'2. 一键安装：bash scripts/install.sh    # 自动选空闲端口(默认18890起)、生成令牌、引导授权、装 LaunchAgent、注册 kqf 命令',
+'2. 一键安装：bash scripts/install.sh    # 自动选空闲端口(默认18900起)、生成令牌、引导授权、装 LaunchAgent、注册 kqf 命令',
 '   - 自动编译 bin/wcbot、缺省创建 config.json 并在 daemon.token 生成访问令牌',
 '   - 引导把 <项目>/bin/wcbot 加入 系统设置→隐私与安全性→辅助功能、屏幕录制（需人工点确认）',
 '   - 写入 ~/Library/LaunchAgents/com.wcbot.daemon.plist（RunAtLoad+KeepAlive，常驻）',
 '   - 询问是否设置 pmset：系统不休眠、屏幕 1 分钟熄灭（需 sudo）',
 '   - 端口被占用时：WCBOT_PORT=28901 bash scripts/install.sh',
 '3. 读取令牌：python3 -c "import json;print(json.load(open(\'config.json\'))[\'daemon\'][\'token\'])"',
-'4. 验证：curl -s -H "X-Token: $TOKEN" http://127.0.0.1:18890/status',
+'4. 验证：curl -s -H "X-Token: $TOKEN" http://127.0.0.1:18900/status',
 '   期望 JSON 含 ok:true、perm.ax:true、perm.screen:true、perm.wecom:true',
 '',
 '## 接口速查（全部需要请求头 X-Token；GET / 返回 Web 页面无需令牌）',
@@ -779,12 +779,12 @@ function viewDeploy(){
 '5. 出现「已暂停待处理」：人工检查企业微信界面与账号后，在控制台点「已核实，恢复发送」',
 '',
 '## Web 界面',
-'http://<发送机IP>:18890/   （或发送机本机 http://127.0.0.1:18890/）',
+'http://<发送机IP>:18900/   （或发送机本机 http://127.0.0.1:18900/）',
 '',
 '## 安全与注意',
 '- 绑定地址默认 auto：只监听 Tailscale 或局域网私有 IP；0.0.0.0 与公网 IP 会被拒绝启动（除非 --allow-any-bind）',
 '- 跨网用 Tailscale（自动监听其地址，公网不可达）；或 bind=127.0.0.1 + SSH 隧道；选装 bash scripts/firewall.sh on',
-'- 不要把 18890 映射到公网；令牌错 5 次/分钟封禁 120 秒；换令牌改 config.json daemon.token 后重启服务',
+'- 不要把 18900 映射到公网；令牌错 5 次/分钟封禁 120 秒；换令牌改 config.json daemon.token 后重启服务',
 '- 系统授权（辅助功能/屏幕录制）必须在发送机人工确认，脚本无法绕过；MDM/PPPC 可批量下发',
 '- 24 小时运行：关闭锁屏密码要求（系统设置→锁定屏幕），保持已登录且企业微信窗口不最小化',
 '- 只向同意接收消息的客户群发送，遵守企业微信服务协议与群发频率规则',
@@ -794,13 +794,13 @@ function viewDeploy(){
 
   h+='<div class="grid2"><div class="card"><h2>两台机器分工</h2><div class="kv" style="grid-template-columns:80px 1fr">'
     +'<b>发送机</b><span>只跑企业微信 + 快群发后台服务，不碰键鼠。负责：打开素材群 → 自动圈选文案与素材 → 逐条转发 → 核对弹窗数量 → 发送 → 记录进度。</span>'
-    +'<b>控制机</b><span>浏览器打开 <span class="mono">http://发送机IP:18890/</span>，输入令牌即可查看进度、开始/停止、改设置；也可用 <span class="mono">./bin/wcbot remote -H IP:18890 -t 令牌 status</span> 等命令。</span>'
+    +'<b>控制机</b><span>浏览器打开 <span class="mono">http://发送机IP:18900/</span>，输入令牌即可查看进度、开始/停止、改设置；也可用 <span class="mono">./bin/wcbot remote -H IP:18900 -t 令牌 status</span> 等命令。</span>'
     +'<b>网络</b><span>仅需局域网互通（或同一个 Tailscale 网络）。<b>不要把端口映射到公网。</b></span></div></div>'
     +'<div class="card"><h2>三步完成发送机部署</h2><div style="font-size:13.5px;line-height:1.9">'
     +'<div><b>1.</b> 准备一台 Mac，登录企业微信，主窗口保持打开不最小化。</div>'
     +'<div><b>2.</b> 终端执行一键安装：<div class="mono" style="background:#0b1220;color:#d5e2f7;border-radius:8px;padding:8px 10px;margin:6px 0">git clone https://github.com/xianzhen2008-dotcom/kuaqunfa.git &amp;&amp; cd kuaqunfa &amp;&amp; bash scripts/install.sh</div>自动编译、生成令牌、引导系统授权、安装常驻服务并注册 <span class="mono">kqf</span> 命令。</div>'
     +'<div><b>3.</b> 运行 <span class="mono">kqf web</span> 打开控制台（本机自动免密）→ 按「新手引导」走完 6 步即可开始。</div>'
-    +'<div class="hint">常用命令：<span class="mono">kqf</span> 菜单 · <span class="mono">kqf web</span> 网页面板 · <span class="mono">kqf status</span> 状态 · <span class="mono">kqf token</span> 远程令牌 · <span class="mono">kqf help</span> 全部命令。端口被占用会自动换空闲端口（默认 18890 起）。</div>'
+    +'<div class="hint">常用命令：<span class="mono">kqf</span> 菜单 · <span class="mono">kqf web</span> 网页面板 · <span class="mono">kqf status</span> 状态 · <span class="mono">kqf token</span> 远程令牌 · <span class="mono">kqf help</span> 全部命令。端口被占用会自动换空闲端口（默认 18900 起）。</div>'
     +'</div></div></div>';
 
   h+='<div class="card" style="border-color:#cdddfb"><div class="between"><div><h2>一句话安装引导词</h2><p class="desc" style="margin-bottom:0">复制下面这句话发给第三方 Agent（或贴给帮你部署的同事），它会按步骤完成部署并提示你确认系统授权。</p></div><button class="btn sm" id="btnCopyOne">复制引导词</button></div>'

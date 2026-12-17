@@ -87,7 +87,7 @@ struct Settings {
     var riskSignalPauseMs = 180000
     var riskRecoverAfterHours = 6.0
     // 远程控制服务（发送机 daemon）
-    var daemonPort = 18790
+    var daemonPort = 18900
     var daemonBind = "auto"
     var daemonToken = ""
     // 版本更新检查 & 匿名使用统计

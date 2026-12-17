@@ -2,7 +2,7 @@
 
 一款运行在 macOS 上的企业微信群发辅助工具：在**企业微信桌面端自己的界面里**，按正常人工操作路径，自动完成「把一组文案与素材逐条转发给指定客户群」的重复工作——打开素材群自动圈选文案与素材、多选逐条转发、弹窗逐个勾选目标群、核对数量后发送、记录进度。**不修改客户端、不改动网络协议、不注入进程**；内置发送前预演、人工确认、随时停止、发送节奏与保护机制，把运营同学从几百次重复点击里解放出来。
 
-- **Web 控制台**：浏览器打开 `http://发送机IP:18890/`，输入令牌即可按「新手引导」6 步完成配置并开始；支持控制台查看进度/开始/停止/定时、群名单管理、参数设置、运行日志、部署指南。
+- **Web 控制台**：浏览器打开 `http://发送机IP:18900/`，输入令牌即可按「新手引导」6 步完成配置并开始；支持控制台查看进度/开始/停止/定时、群名单管理、参数设置、运行日志、部署指南。
 - **双机隔离**：发送机（专用 Mac，只跑企业微信 + 本工具后台服务，无需人守）+ 控制机（日常电脑，浏览器或命令行远程指挥）。
 - **发送保护**：按平均节奏随机波动执行；界面出现平台提示词或连续异常时，自动切换为「仅文字模式」并暂停，再次出现则暂停等待人工确认后恢复。
 - **部署简单**：`bash scripts/install.sh` 一步完成编译、生成令牌、引导系统授权、安装常驻服务（LaunchAgent）与电源/息屏提示。
@@ -91,7 +91,7 @@ git clone https://github.com/xianzhen2008-dotcom/kuaqunfa.git && cd kuaqunfa && 
 | `kqf uninstall` | 卸载后台服务（保留配置、名单与进度） |
 | `kqf help` | 显示完整中文命令行引导 |
 
-首次安装脚本会自动选择空闲端口（默认 18890 起，避开本机已占用端口）并把 `kqf` 链接到 `/usr/local/bin`（无权限时放 `~/.local/bin`）。
+首次安装脚本会自动选择空闲端口（默认 18900 起，避开本机已占用端口）并把 `kqf` 链接到 `/usr/local/bin`（无权限时放 `~/.local/bin`）。
 
 ## 远程端口安全（默认不暴露公网）
 
@@ -100,7 +100,7 @@ git clone https://github.com/xianzhen2008-dotcom/kuaqunfa.git && cd kuaqunfa && 
 | 监听在全网卡/公网 IP | `daemon.bind` 默认 `auto`：优先监听 **Tailscale 地址（100.64/10）**，没有则监听**局域网私有 IP**，都没有则仅 `127.0.0.1`；对 `0.0.0.0`、`::`、公网 IP 直接**拒绝启动**（仅显式加 `--allow-any-bind` 才放行，不建议） |
 | Wi-Fi 抓包窃取令牌 | 建议在发送机/控制机安装 **Tailscale**（WireGuard 加密、设备级身份），`auto` 会自动只绑定 Tailscale 地址，公网与普通局域网都不可达；也可 `bind=127.0.0.1` + `ssh -L` 隧道。纯 HTTP 仅用于可信局域网/Tailscale 内 |
 | 暴力猜令牌 | 令牌为 `scripts/install.sh` 生成的 128 位随机十六进制（`secrets.token_hex(16)`）；比较用恒定时间函数防时序侧信道；同一 IP 60 秒内错 5 次 → 封禁 120 秒（HTTP 429） |
-| 公网扫描/映射 | 不要把 18890 映射到公网、不要开路由器端口转发；`scripts/firewall.sh on`（可选）用 pf 规则把端口限制为 仅本机/10·172.16·192.168/100.64 网段可达 |
+| 公网扫描/映射 | 不要把 18900 映射到公网、不要开路由器端口转发；`scripts/firewall.sh on`（可选）用 pf 规则把端口限制为 仅本机/10·172.16·192.168/100.64 网段可达 |
 | 浏览器跨站盗用 | 接口不返回 CORS 头（跨站 fetch 读不到响应），只允许 `X-Token` 请求头鉴权，不用 Cookie；响应带 `X-Frame-Options: DENY`、`nosniff`、`no-referrer`、`no-store` |
 | 超大请求/路径穿越 | 请求体上限 2MB；`/shot` 与 `/log?task=` 仅允许白名单文件名，拒绝 `..` 与 `/` |
 | 接口越权操作 | 配置接口只接受白名单字段（素材群/节奏/保护参数），不能改令牌、不能执行任意命令；令牌轮换 = 改 `config.json → daemon.token` 后重启服务（`launchctl kickstart -k gui/$(id -u)/com.wcbot.daemon`） |
@@ -108,7 +108,7 @@ git clone https://github.com/xianzhen2008-dotcom/kuaqunfa.git && cd kuaqunfa && 
 
 ## 首次使用体验：本机免密 + 欢迎引导（v1.2.0）
 
-- **不再一上来索要令牌**：打开 `http://发送机IP:18890/` 时，页面会先调用 `POST /local_login`（服务端仅当来源 IP 是回环或等于监听地址时返回令牌，即发送机本机浏览器）→ **本机用户自动免密进入**，直接进入 6 步新手引导。
+- **不再一上来索要令牌**：打开 `http://发送机IP:18900/` 时，页面会先调用 `POST /local_login`（服务端仅当来源 IP 是回环或等于监听地址时返回令牌，即发送机本机浏览器）→ **本机用户自动免密进入**，直接进入 6 步新手引导。
 - 从**另一台电脑**打开时自动落到欢迎页：左侧「本机使用（推荐）」说明 + 右侧「远程连接」表单（服务地址、访问令牌、令牌获取命令一键可复制），底部有部署步骤入口；连接后才进入 6 步引导。即使此前已保存过令牌，失效/连不上时也会回到这个欢迎页而不是死循环。
 - 令牌获取指引直接写在欢迎页：`python3 -c "import json;print(json.load(open('config.json'))['daemon']['token'])"`。
 
@@ -128,7 +128,7 @@ git clone https://github.com/xianzhen2008-dotcom/kuaqunfa.git && cd kuaqunfa && 
 
 ## Web 控制台（快群发界面）
 
-- 打开方式：终端执行 `kqf web`（本机浏览器自动免密进入）；或浏览器访问 `http://发送机IP:18890/`；首次进入输入访问令牌（`config.json → daemon.token`），令牌保存在浏览器本地。
+- 打开方式：终端执行 `kqf web`（本机浏览器自动免密进入）；或浏览器访问 `http://发送机IP:18900/`；首次进入输入访问令牌（`config.json → daemon.token`），令牌保存在浏览器本地。
 - 页面结构：左侧导航「开始 · 新手引导 / 工作区 · 控制台、群名单、参数设置、运行日志 / 部署 · 部署指南」，顶栏实时显示「空闲/运行中」与发送保护状态。
 - **新手引导 6 步**（每步自动检测完成状态，当前步骤才展开操作）：
   1. 连接发送机（自动完成，显示发送机名与地址）
@@ -170,7 +170,7 @@ git clone https://github.com/xianzhen2008-dotcom/kuaqunfa.git && cd kuaqunfa && 
 
 ```
 控制机（你的日常电脑）                         发送机（专用 Mac，企微单独登录、不动键鼠）
-  wcbot remote status/start/stop/log  ──HTTP──▶  wcbot daemon（LaunchAgent 常驻，端口 18890 + Token）
+  wcbot remote status/start/stop/log  ──HTTP──▶  wcbot daemon（LaunchAgent 常驻，端口 18900 + Token）
                                                  └─ 子进程 wcbot multi（本机 GUI 会话里操作企微）
 ```
 
@@ -180,15 +180,15 @@ git clone https://github.com/xianzhen2008-dotcom/kuaqunfa.git && cd kuaqunfa && 
 
 ```bash
 # 查看发送机状态：任务是否在跑、进度 done/total、风控等级、最近日志
-./bin/wcbot remote -H 192.168.1.20:18890 -t <TOKEN> status
+./bin/wcbot remote -H 192.168.1.20:18900 -t <TOKEN> status
 # 立刻开跑（--at 22:30 定时；--rounds 1 只跑一轮；--per-round 9；--yes 跳过首轮人工确认；--dry 只看计划；--no-send 演练不发）
-./bin/wcbot remote -H 192.168.1.20:18890 -t <TOKEN> start --at 22:30
-./bin/wcbot remote -H 192.168.1.20:18890 -t <TOKEN> start
+./bin/wcbot remote -H 192.168.1.20:18900 -t <TOKEN> start --at 22:30
+./bin/wcbot remote -H 192.168.1.20:18900 -t <TOKEN> start
 # 看日志 / 安全停止（写 stop.flag：当前步骤收尾、点取消、退出多选，不发半截）
-./bin/wcbot remote -H 192.168.1.20:18890 -t <TOKEN> log --n 40
-./bin/wcbot remote -H 192.168.1.20:18890 -t <TOKEN> stop
+./bin/wcbot remote -H 192.168.1.20:18900 -t <TOKEN> log --n 40
+./bin/wcbot remote -H 192.168.1.20:18900 -t <TOKEN> stop
 # 人工确认账号无异常后，解除风控 halt 停用
-./bin/wcbot remote -H 192.168.1.20:18890 -t <TOKEN> risk-reset
+./bin/wcbot remote -H 192.168.1.20:18900 -t <TOKEN> risk-reset
 # 需要原始 JSON 加 --json（给脚本/看板用）
 ```
 

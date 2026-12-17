@@ -113,7 +113,7 @@
     ]
   },
   "daemon": {
-    "port": 18890,
+    "port": 18900,
     "bind": "auto",
     "token": ""
   },

@@ -2,7 +2,7 @@
 # 可选：用 macOS pf 防火墙把服务端口限制为「仅私有网段 / Tailscale / 本机」可访问（需 sudo）
 # 用法： bash scripts/firewall.sh on|off|status
 set -u
-PORT="${WCBOT_PORT:-18890}"
+PORT="${WCBOT_PORT:-18900}"
 ANCHOR_NAME="com.wcbot"
 ANCHOR_FILE="/etc/pf.anchors/${ANCHOR_NAME}"
 PF_CONF="/etc/pf.conf"
