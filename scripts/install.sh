@@ -160,6 +160,11 @@ printf "启用 pf 端口防火墙（仅允许本机/私有网段/Tailscale 访�
 read -r ansfw || true
 if [ "${ansfw:-}" = "y" ] || [ "${ansfw:-}" = "Y" ]; then
   WCBOT_PORT="${PORT}" bash "${ROOT}/scripts/firewall.sh" on || say "⚠ pf 规则未启用（可稍后手动执行 bash scripts/firewall.sh on）"
+  sleep 1
+  if ! curl --noproxy '*' -s --max-time 3 "http://${IP}:${PORT}/health" | grep -q '"service":"kuaqunfa"'; then
+    say "⚠ 启用防火墙后本机访问 ${IP}:${PORT} 不通，已自动回滚 pf 规则（服务本身不受影响）"
+    WCBOT_PORT="${PORT}" bash "${ROOT}/scripts/firewall.sh" off >/dev/null 2>&1 || true
+  fi
 fi
 cat <<'TIP'
 还需手动确认两处，否则息屏会锁屏导致脚本点不到界面：

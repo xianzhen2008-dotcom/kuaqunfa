@@ -12,19 +12,21 @@ case "$cmd" in
   on)
     sudo -v || exit 1
     sudo mkdir -p /etc/pf.anchors
+    # 注意顺序：pf 自上而下匹配，放行规则必须写在 block 之前（block 不能加 quick 在最前）
     {
-      echo "block drop in quick proto tcp from any to any port ${PORT}"
       echo "pass in quick proto tcp from 127.0.0.0/8 to any port ${PORT}"
       echo "pass in quick proto tcp from 10.0.0.0/8 to any port ${PORT}"
       echo "pass in quick proto tcp from 172.16.0.0/12 to any port ${PORT}"
       echo "pass in quick proto tcp from 192.168.0.0/16 to any port ${PORT}"
       echo "pass in quick proto tcp from 100.64.0.0/10 to any port ${PORT}"
+      echo "block drop in proto tcp from any to any port ${PORT}"
     } | sudo tee "${ANCHOR_FILE}" >/dev/null
     if [ ! -f "${BACKUP}" ]; then sudo cp "${PF_CONF}" "${BACKUP}"; fi
     if ! grep -q "anchor \"${ANCHOR_NAME}\"" "${PF_CONF}"; then
       printf '\nanchor "%s"\nload anchor "%s" from "%s"\n' "${ANCHOR_NAME}" "${ANCHOR_NAME}" "${ANCHOR_FILE}" | sudo tee -a "${PF_CONF}" >/dev/null
     fi
     sudo pfctl -f "${PF_CONF}" >/dev/null 2>&1 || true
+    sudo pfctl -a "${ANCHOR_NAME}" -f "${ANCHOR_FILE}" >/dev/null 2>&1 || true
     sudo pfctl -e >/dev/null 2>&1 || true
     sudo pfctl -a "${ANCHOR_NAME}" -sr 2>/dev/null | head -8
     echo "✓ 已启用 pf 规则：端口 ${PORT} 仅允许 本机/私有网段/Tailscale 访问（重启后 pf 会按 /etc/pf.conf 自动加载）"
