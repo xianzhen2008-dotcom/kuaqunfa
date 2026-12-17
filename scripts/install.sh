@@ -2,7 +2,7 @@
 # 发送机一键部署：编译 → 权限引导 → 写 LaunchAgent 常驻控制服务 → 电源/息屏提示
 # 用法： bash scripts/install.sh   （--dry-run 只打印步骤不改任何东西）
 set -u
-ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+ROOT="$(cd "$(dirname "$0")/.." && pwd -P)"
 cd "${ROOT}" || exit 1
 BIN="${ROOT}/bin/wcbot"
 CFG="${ROOT}/config.json"
@@ -138,6 +138,37 @@ if launchctl bootstrap "gui/${UID_NUM}" "${PLIST}" 2>/dev/null; then
 else
   say "⚠ launchctl bootstrap 失败（可稍后手动：launchctl bootstrap gui/${UID_NUM} ${PLIST}）"
 fi
+
+say "== 校验守护进程视角的系统授权（最准确：以 launchd 启动的 wcbot 进程为准）=="
+verify_daemon_perm() {
+  local url="http://${IP}:${PORT}" st ax scr i
+  sleep 1.2
+  st="$(curl --noproxy '*' -s --max-time 2 -H "X-Token: ${TOKEN}" "${url}/status" 2>/dev/null)"
+  if ! printf '%s' "${st}" | grep -q '"service":"kuaqunfa"'; then say "⚠ 服务未响应（${url}），跳过授权校验"; return 0; fi
+  for i in 1 2 3 4 5 6 7 8 9 10 11 12; do
+    st="$(curl --noproxy '*' -s --max-time 2 -H "X-Token: ${TOKEN}" "${url}/status" 2>/dev/null)"
+    ax="$(printf '%s' "${st}" | python3 -c 'import json,sys
+try: print(1 if json.load(sys.stdin).get("perm",{}).get("ax") else 0)
+except Exception: print(0)')"
+    scr="$(printf '%s' "${st}" | python3 -c 'import json,sys
+try: print(1 if json.load(sys.stdin).get("perm",{}).get("screen") else 0)
+except Exception: print(0)')"
+    if [ "${ax}" = "1" ] && [ "${scr}" = "1" ]; then
+      say "✓ 守护进程授权通过：辅助功能 ✓  屏幕录制 ✓"
+      return 0
+    fi
+    say "守护进程当前：辅助功能 $([ "${ax}" = "1" ] && echo ✓ || echo ✗未授权)  屏幕录制 $([ "${scr}" = "1" ] && echo ✓ || echo ✗未授权)"
+    say "请打开 系统设置→隐私与安全性，把下面这个文件加入对应列表并勾选（点 + 选择它；若已在列表，先减号移除再重新添加）："
+    say "    ${ROOT}/bin/wcbot"
+    [ "${ax}" = "0" ] && open "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility" 2>/dev/null || true
+    [ "${scr}" = "0" ] && open "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture" 2>/dev/null || true
+    printf "加入并勾选后按回车复检（Ctrl+C 退出安装）："; read -r _ || true
+    launchctl kickstart -k "gui/${UID_NUM}/${LABEL}" >/dev/null 2>&1 || true
+    sleep 1.5
+  done
+  say "⚠ 授权仍未通过：请确认添加的是上面的真实路径；可稍后运行 kqf perm 再次引导"
+}
+verify_daemon_perm
 
 say "== 注册终端命令 kqf =="
 if [ -w /usr/local/bin ] || sudo -n true 2>/dev/null; then
