@@ -1,0 +1,1067 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="icon" href="data:,">
+<title>快群发 · 企业微信群发辅助工具</title>
+<style>
+:root{
+  --bg:#f4f6fb; --card:#ffffff; --ink:#0f172a; --ink2:#334155; --muted:#64748b;
+  --line:#e6eaf2; --brand:#2563eb; --brand2:#1d4ed8; --brand-soft:#eff6ff; --brand-line:#cdddfb;
+  --ok:#0f9d6b; --ok-bg:#e8f8f1; --warn:#b45309; --warn-bg:#fff7e6; --warn-line:#fde3b3;
+  --danger:#dc2626; --danger-bg:#fef2f2; --danger-line:#fecaca;
+  --side1:#0d1b34; --side2:#132a52;
+  --radius:16px; --shadow:0 1px 2px rgba(15,23,42,.04), 0 10px 30px -18px rgba(15,23,42,.18);
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{background:var(--bg);color:var(--ink);font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;font-size:14.5px;line-height:1.65;-webkit-font-smoothing:antialiased}
+button{font-family:inherit}
+.hidden{display:none !important}
+
+/* ---------- 布局 ---------- */
+.app{display:flex;min-height:100vh}
+.side{width:236px;flex:none;background:linear-gradient(180deg,var(--side1),var(--side2));color:#dbe6fb;display:flex;flex-direction:column;position:sticky;top:0;height:100vh;padding:22px 14px 16px}
+.brand{display:flex;align-items:center;gap:11px;padding:2px 8px 20px}
+.logo{width:40px;height:40px;border-radius:12px;background:linear-gradient(135deg,#4f8dff,#2563eb);display:flex;align-items:center;justify-content:center;color:#fff;font-weight:800;font-size:18px;box-shadow:0 8px 18px -6px rgba(37,99,235,.7);flex:none}
+.bname{font-weight:750;font-size:17px;color:#fff;letter-spacing:.5px;line-height:1.25}
+.bsub{font-size:11.5px;color:#93a8cc;margin-top:1px}
+.side-tag{margin:0 8px 16px;font-size:11.5px;color:#9fc0ff;background:rgba(96,165,250,.12);border:1px solid rgba(96,165,250,.22);border-radius:999px;padding:5px 11px;text-align:center;letter-spacing:.4px}
+.nav{display:flex;flex-direction:column;gap:2px}
+.nav-title{font-size:11px;color:#7089b4;letter-spacing:1.3px;padding:12px 10px 5px}
+.nav a{display:flex;align-items:center;gap:10px;padding:9px 11px;border-radius:10px;color:#c7d6f2;text-decoration:none;font-size:14px;cursor:pointer;border:none;background:transparent;width:100%;text-align:left}
+.nav a:hover{background:rgba(255,255,255,.06);color:#fff}
+.nav a.active{background:linear-gradient(90deg,rgba(59,130,246,.32),rgba(59,130,246,.10));color:#fff;font-weight:600;box-shadow:inset 2px 0 0 #60a5fa}
+.nav svg{width:17px;height:17px;flex:none;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;opacity:.9}
+.side-foot{margin-top:auto;border-top:1px solid rgba(148,163,184,.16);padding:12px 8px 0;font-size:12px;color:#94a9cc}
+.side-foot .dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:#34d399;margin-right:6px;vertical-align:1px}
+.side-foot .dot.off{background:#f87171}
+.side-foot a{color:#93c5fd;cursor:pointer;margin-left:6px}
+.main{flex:1;min-width:0;display:flex;flex-direction:column}
+.topbar{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:22px 34px 6px}
+.topbar h1{font-size:21px;margin:0;letter-spacing:-.2px}
+.topbar .sub{font-size:12.5px;color:var(--muted);margin-top:2px}
+.top-right{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+.pill{display:inline-flex;align-items:center;gap:6px;padding:4px 12px;border-radius:999px;font-size:12.5px;font-weight:600;border:1px solid transparent;white-space:nowrap}
+.pill::before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor}
+.pill.idle{background:#eef2f7;color:#5b6b82}
+.pill.run{background:var(--brand-soft);color:var(--brand2);border-color:var(--brand-line)}
+.pill.run::before{animation:blink 1s infinite}
+.pill.ok{background:var(--ok-bg);color:var(--ok)}
+.pill.deg{background:var(--warn-bg);color:var(--warn);border-color:var(--warn-line)}
+.pill.halt{background:var(--danger-bg);color:var(--danger);border-color:var(--danger-line)}
+@keyframes blink{50%{opacity:.3}}
+.view{padding:16px 34px 60px;max-width:1160px;width:100%}
+
+/* ---------- 通用组件 ---------- */
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);padding:22px 24px;margin-bottom:16px}
+.card h2{font-size:16.5px;margin:0 0 4px;letter-spacing:-.1px}
+.card .desc{color:var(--muted);font-size:13px;margin:0 0 14px}
+.row{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.between{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+.grid2{display:grid;grid-template-columns:1.25fr .85fr;gap:16px}
+.grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+.grow{flex:1;min-width:0}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:7px;border-radius:10px;border:1px solid var(--line);background:#fff;color:var(--ink);padding:9px 16px;font-size:14px;font-weight:600;cursor:pointer;transition:.15s;white-space:nowrap}
+.btn:hover{border-color:#c9d3e3;background:#fafbfd}
+.btn.primary{background:linear-gradient(180deg,#3b82f6,#2563eb);color:#fff;border-color:#2563eb;box-shadow:0 8px 16px -8px rgba(37,99,235,.65)}
+.btn.primary:hover{filter:brightness(1.04)}
+.btn.danger{color:var(--danger);border-color:var(--danger-line);background:#fff}
+.btn.danger:hover{background:var(--danger-bg)}
+.btn.ghost{background:transparent;border-color:transparent;color:var(--brand2)}
+.btn.sm{padding:6px 11px;font-size:13px;border-radius:9px}
+.btn:disabled{opacity:.45;cursor:not-allowed;box-shadow:none}
+.btn svg{width:15px;height:15px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+label.f{display:block;font-size:12.5px;font-weight:600;color:var(--ink2);margin:14px 0 6px}
+label.f .opt{font-weight:500;color:var(--muted);margin-left:4px}
+input[type=text],input[type=password],input[type=number],input[type=time],textarea,select{width:100%;border:1px solid #d9e0ec;background:#fff;border-radius:10px;padding:9px 12px;font-size:14px;color:var(--ink);font-family:inherit;outline:none;transition:.15s}
+input:focus,textarea:focus{border-color:#7aa7f7;box-shadow:0 0 0 3px rgba(59,130,246,.13)}
+textarea{resize:vertical;line-height:1.6}
+.hint{font-size:12.5px;color:var(--muted);margin-top:6px}
+.inline-2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.inline-3{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+pre.log{background:#0b1220;color:#d5e2f7;border-radius:12px;padding:14px 16px;font-size:12.2px;line-height:1.65;overflow:auto;max-height:300px;margin:0;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;white-space:pre-wrap;word-break:break-all}
+.tbl{width:100%;border-collapse:collapse;font-size:13.5px}
+.tbl th,.tbl td{border-bottom:1px solid var(--line);padding:9px 10px;text-align:left;vertical-align:top}
+.tbl th{font-size:12.5px;color:var(--muted);font-weight:600;background:#fafbfd}
+.tbl tr:last-child td{border-bottom:none}
+.tag{display:inline-block;padding:1px 9px;border-radius:999px;font-size:12px;font-weight:600}
+.tag.ok{background:var(--ok-bg);color:var(--ok)}
+.tag.no{background:var(--danger-bg);color:var(--danger)}
+.tag.warn{background:var(--warn-bg);color:var(--warn)}
+.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12.5px}
+.notice{border-radius:12px;padding:12px 14px;font-size:13px;margin:10px 0}
+.notice.info{background:var(--brand-soft);border:1px solid var(--brand-line);color:#1e3a8a}
+.notice.warn{background:var(--warn-bg);border:1px solid var(--warn-line);color:#7c4a07}
+.notice.gray{background:#f8fafc;border:1px solid var(--line);color:var(--ink2)}
+
+/* ---------- 进度 ---------- */
+.big-num{font-size:34px;font-weight:750;letter-spacing:-1px;line-height:1.1}
+.big-num small{font-size:15px;font-weight:600;color:var(--muted);margin-left:3px}
+.progress{height:10px;background:#e9eef6;border-radius:999px;overflow:hidden;margin:12px 0 6px}
+.progress > i{display:block;height:100%;border-radius:999px;background:linear-gradient(90deg,#3b82f6,#22c55e);transition:width .5s}
+.stat-label{font-size:12px;color:var(--muted)}
+.stat-val{font-size:19px;font-weight:700;margin-top:2px}
+.stat-box{background:#f8fafc;border:1px solid var(--line);border-radius:12px;padding:12px 14px}
+
+/* ---------- 引导 ---------- */
+.step{display:flex;gap:16px;padding:18px 0;border-bottom:1px dashed var(--line)}
+.step:last-child{border-bottom:none;padding-bottom:4px}
+.step-dot{width:30px;height:30px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:700;flex:none;background:#eef2f7;color:var(--muted);border:1px solid var(--line);margin-top:2px}
+.step.done .step-dot{background:var(--ok-bg);color:var(--ok);border-color:#b7e7cf}
+.step.active .step-dot{background:var(--brand);color:#fff;border-color:var(--brand);box-shadow:0 0 0 4px rgba(37,99,235,.14)}
+.step.skipped{opacity:.55}
+.step-body{flex:1;min-width:0}
+.step-title{font-weight:700;font-size:15px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.step-state{font-size:12px;font-weight:600;color:var(--muted)}
+.step.active .step-state{color:var(--brand2)}
+.step-desc{color:var(--muted);font-size:13px;margin:4px 0 0}
+.step-cta{margin-top:12px}
+.step-detail{margin-top:12px}
+.check-row{display:flex;align-items:center;justify-content:space-between;padding:10px 12px;border:1px solid var(--line);border-radius:10px;margin-bottom:8px;font-size:13.5px}
+.shot{max-width:100%;border:1px solid var(--line);border-radius:12px;margin-top:10px;box-shadow:var(--shadow)}
+
+/* ---------- 弹层/提示 ---------- */
+.overlay{position:fixed;inset:0;background:rgba(12,22,40,.45);backdrop-filter:blur(4px);display:flex;align-items:flex-start;justify-content:center;z-index:50;padding:24px 20px;overflow-y:auto}
+.modal{background:#fff;border-radius:18px;max-width:520px;width:100%;padding:26px 28px;box-shadow:0 30px 80px -20px rgba(2,6,23,.5);margin:auto}
+.modal h3{margin:0 0 8px;font-size:18px}
+.modal p{color:var(--muted);font-size:13.5px;margin:6px 0}
+.modal .actions{display:flex;justify-content:flex-end;gap:10px;margin-top:20px}
+.kv{display:grid;grid-template-columns:96px 1fr;gap:6px 12px;font-size:13.5px;margin:12px 0}
+.kv b{color:var(--muted);font-weight:500}
+#toast{position:fixed;left:50%;bottom:26px;transform:translateX(-50%) translateY(20px);background:#0f172a;color:#fff;padding:10px 18px;border-radius:999px;font-size:13.5px;opacity:0;transition:.25s;pointer-events:none;z-index:80;max-width:80vw;text-align:center}
+#toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+.copy-wrap{position:relative}
+.copy-wrap .btn{position:absolute;right:10px;top:10px}
+
+/* ---------- 连接页 ---------- */
+.connect-logo{display:flex;align-items:center;gap:12px;margin-bottom:16px}
+.field-err{color:var(--danger);font-size:12.5px;margin-top:8px;min-height:18px}
+
+/* ---------- 欢迎 / 本机免密 ---------- */
+#connect .modal.welcome{max-width:920px;padding:0;overflow:hidden;border-radius:22px;margin:auto}
+.w-hero{background:linear-gradient(135deg,#0d2147 0%,#1d4ed8 58%,#3b82f6 100%);color:#fff;padding:28px 36px 26px;position:relative;overflow:hidden}
+.w-hero::after{content:"";position:absolute;right:-70px;top:-80px;width:260px;height:260px;border-radius:50%;background:radial-gradient(circle,rgba(255,255,255,.16),rgba(255,255,255,0) 70%);pointer-events:none}
+.w-hero-l{display:flex;align-items:center;gap:13px;position:relative;z-index:1}
+.w-logo{width:46px;height:46px;border-radius:14px;background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.28);display:flex;align-items:center;justify-content:center;font-weight:800;font-size:22px;flex:none}
+.w-hero h3{margin:0;font-size:22px;letter-spacing:.4px;color:#fff}
+.w-sub{font-size:12.5px;color:#c7d9fb;margin-top:2px}
+.w-lead{margin:14px 0 0;max-width:640px;font-size:14px;line-height:1.8;color:#e4eeff;position:relative;z-index:1}
+.w-tags{display:flex;gap:8px;flex-wrap:wrap;margin-top:13px;position:relative;z-index:1}
+.w-tags span{font-size:12px;color:#eef4ff;background:rgba(255,255,255,.13);border:1px solid rgba(255,255,255,.2);border-radius:999px;padding:3px 11px}
+.w-body{padding:24px 34px 4px}
+.w-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.w-card{background:#fff;border:1px solid var(--line);border-radius:16px;padding:22px 22px 18px;position:relative}
+.w-card.local{border-color:#bfd6fb;background:linear-gradient(180deg,#f6faff,#fff);box-shadow:0 12px 28px -20px rgba(37,99,235,.45)}
+.w-card h4{margin:0 0 6px;font-size:16px;display:flex;align-items:center;gap:8px}
+.w-card p{font-size:13px;color:var(--muted);margin:0 0 14px;line-height:1.7}
+.w-full{width:100%}
+.w-badge{font-size:11px;font-weight:700;color:#fff;background:linear-gradient(135deg,#10b981,#059669);border-radius:6px;padding:2px 8px}
+.w-card .f{margin-top:10px}
+.w-card .hint{margin-top:9px}
+.w-more{margin-top:13px;font-size:12.5px;color:var(--muted)}
+.w-more summary{cursor:pointer;color:var(--brand2);font-weight:600;outline:none}
+.w-more div{margin-top:8px;background:#f5f8fd;border:1px dashed #d6e0f0;border-radius:10px;padding:9px 11px;line-height:1.8;word-break:break-word}
+.w-foot{padding:14px 34px 18px;text-align:center;font-size:12.5px;color:var(--muted);border-top:1px solid #eef2f8;margin-top:20px}
+.w-foot a{color:var(--brand2);cursor:pointer}
+@media (max-width:760px){.w-grid{grid-template-columns:1fr}.w-hero{padding:22px 22px 20px}.w-body{padding:18px 18px 4px}.w-foot{padding:12px 18px 16px}}
+
+/* ---------- 更新/公告常驻提示 ---------- */
+.update-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;background:linear-gradient(90deg,#eff6ff,#f8fbff);border:1px solid #c9dcfb;border-radius:12px;padding:10px 14px;margin:8px 0 4px;font-size:13.5px}
+.update-bar b{color:var(--brand2)}
+.update-bar .hint{margin:0}
+.ann-bar{background:#fff8eb;border:1px solid #fde3b3;border-radius:12px;padding:9px 14px;margin:8px 0 4px;font-size:13px;color:#7c4a07}
+.ann-bar.info{background:var(--brand-soft);border-color:var(--brand-line);color:#1e3a8a}
+.ann-bar b{margin-right:6px}
+.steps-mini{margin:8px 0 0;padding-left:18px;color:var(--ink2);font-size:13.5px;line-height:1.9}
+
+@media (max-width:980px){
+  .side{width:78px;padding:16px 8px}
+  .brand>div:last-child,.side-tag,.nav-title,.nav a span,.side-foot .foot-text{display:none}
+  .nav a{justify-content:center;padding:11px 0}
+  .topbar{padding:18px 18px 4px}
+  .view{padding:14px 18px 50px}
+  .grid2{grid-template-columns:1fr}
+  .inline-2,.inline-3{grid-template-columns:1fr}
+}
+</style>
+</head>
+<body>
+
+<!-- 欢迎 / 连接弹层 -->
+<div id="connect" class="overlay hidden">
+  <div class="modal welcome">
+    <div class="w-hero">
+      <div class="w-hero-l">
+        <div class="w-logo">快</div>
+        <div><h3>快群发</h3><div class="w-sub">企业微信群发辅助工具</div></div>
+      </div>
+      <p class="w-lead">按正常人工操作路径，在企业微信桌面端完成重复的群转发：发送前可预演、关键步骤人工确认、随时可停止、节奏平缓有保护。</p>
+      <div class="w-tags"><span>发送前预演</span><span>人工确认</span><span>随时停止</span><span>节奏保护</span></div>
+    </div>
+    <div class="w-body">
+      <div class="w-grid">
+        <div class="w-card local">
+          <h4>本机使用 <span class="w-badge">推荐</span></h4>
+          <p>浏览器与发送机是同一台 Mac 时，<b>无需输入令牌</b>，点一下直接进入。</p>
+          <button class="btn primary w-full" id="wLocalBtn">本机免密进入</button>
+          <div class="hint" id="wLocalHint" style="margin-top:9px"></div>
+          <details class="w-more"><summary>首次使用？</summary>
+            <div>在发送机项目的终端里执行 <span class="mono">bash scripts/install.sh</span> 完成安装；之后随时用 <span class="mono">kqf web</span> 打开本页。</div></details>
+        </div>
+        <div class="w-card remote">
+          <h4>远程连接</h4>
+          <p>在另一台电脑的浏览器打开本页，输入发送机的访问令牌即可远程控制。</p>
+          <label class="f">服务地址</label>
+          <input type="text" id="cBase" placeholder="http://发送机IP:18890">
+          <label class="f">访问令牌</label>
+          <input type="password" id="cToken" placeholder="daemon.token">
+          <button class="btn w-full" id="cBtn" style="margin-top:12px">连接发送机</button>
+          <div class="field-err" id="cErr"></div>
+          <details class="w-more"><summary>令牌在哪里？</summary>
+            <div>在发送机终端运行 <span class="mono">kqf token</span> 查看，或读取 <span class="mono">config.json → daemon.token</span>。</div></details>
+        </div>
+      </div>
+    </div>
+    <div class="w-foot">连接成功后进入 <b>6 步新手引导</b>（约 3 分钟） · <a id="wHelp">查看部署指南</a></div>
+  </div>
+</div>
+
+<!-- 确认弹窗 -->
+<div id="confirm" class="overlay hidden">
+  <div class="modal">
+    <h3 id="cfTitle">请确认</h3>
+    <div id="cfBody"></div>
+    <div class="actions"><button class="btn" id="cfCancel">取消</button><button class="btn primary" id="cfOk">确认</button></div>
+  </div>
+</div>
+
+<div class="app" id="app">
+  <aside class="side">
+    <div class="brand"><div class="logo">快</div>
+      <div><div class="bname">快群发</div><div class="bsub">企业微信群发辅助工具</div></div></div>
+    <div class="side-tag">合规辅助 · 解放重复劳动</div>
+    <nav class="nav" id="nav"></nav>
+    <div class="side-foot">
+      <div><span class="dot" id="connDot"></span><span class="foot-text" id="connText">未连接</span><a id="relink">切换</a></div>
+      <div style="margin-top:7px"><a id="chkUpdate">检查更新</a><span class="foot-text" id="verText" style="margin-left:8px;opacity:.7"></span></div>
+    </div>
+  </aside>
+  <main class="main">
+    <header class="topbar">
+      <div><h1 id="pageTitle">控制台</h1><div class="sub" id="pageSub"></div></div>
+      <div class="top-right"><span id="runPill" class="pill idle">空闲</span><span id="protPill" class="pill ok">发送保护正常</span></div>
+    </header>
+    <div id="noticeBars" style="padding:0 34px;max-width:1160px;width:100%"></div>
+    <div class="view" id="view"></div>
+  </main>
+</div>
+
+<div id="toast"></div>
+
+<script>
+(function(){
+"use strict";
+var ICONS = {
+  home:'<path d="M3 11.5 12 4l9 7.5"/><path d="M5.5 10v9h13v-9"/>',
+  dash:'<path d="M4 13h6V4H4zM14 20h6V11h-6zM4 20h6v-4H4zM14 8h6V4h-6z"/>',
+  list:'<path d="M8 6h12M8 12h12M8 18h12"/><circle cx="4" cy="6" r="1"/><circle cx="4" cy="12" r="1"/><circle cx="4" cy="18" r="1"/>',
+  sliders:'<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>',
+  term:'<path d="M4 5h16v14H4z"/><path d="M7.5 9.5l3 2.5-3 2.5M12.5 15h4"/>',
+  book:'<path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15.5H6.5A2.5 2.5 0 0 0 4 21z"/><path d="M4 18.5V5.5"/>',
+  play:'<path d="M7 5l12 7-12 7z"/>',
+  stop:'<rect x="6" y="6" width="12" height="12" rx="2"/>',
+  refresh:'<path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 5v6h-6"/>',
+  check:'<path d="M5 12.5l4.5 4.5L19 7.5"/>',
+  alert:'<path d="M12 3l9.5 17h-19z"/><path d="M12 10v4M12 17v.5"/>',
+  clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/>',
+  shield:'<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M8.5 12l2.5 2.5 4.5-5"/>'
+};
+function ic(n, cls){ return '<svg viewBox="0 0 24 24"'+(cls?' class="'+cls+'"':'')+'>'+(ICONS[n]||'')+'</svg>'; }
+
+var NAVS = [
+  {group:'开始', items:[{id:'home', label:'新手引导', icon:'home'}]},
+  {group:'工作区', items:[{id:'dash', label:'控制台', icon:'dash'},{id:'groups', label:'群名单', icon:'list'},{id:'settings', label:'参数设置', icon:'sliders'},{id:'logs', label:'运行日志', icon:'term'}]},
+  {group:'部署', items:[{id:'deploy', label:'部署指南', icon:'book'}]}
+];
+
+var S = {
+  base: localStorage.getItem('kq_base') || '',
+  token: localStorage.getItem('kq_token') || '',
+  status:null, config:null, groups:null, log:'', preview:null,
+  tab:'', atTime:'', confirmCb:null, modalOk:null,
+  rehearsal:{active:false, finished:false, exit:null, log:'', shotOk:false, shotTs:0},
+  previewDone: localStorage.getItem('kq_preview_done')==='1',
+  rehearsalDone: localStorage.getItem('kq_rehearsal_done')==='1',
+  lastSig:'', busy:false, timer:null
+};
+function $(id){ return document.getElementById(id); }
+function esc(s){ return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+function toast(msg, ok){
+  var t=$('toast'); t.textContent=msg; t.style.background = ok===false ? '#b91c1c' : '#0f172a';
+  t.classList.add('show'); clearTimeout(toast._t); toast._t=setTimeout(function(){ t.classList.remove('show'); }, 2600);
+}
+function defaultBase(){ return (location.protocol==='http:'||location.protocol==='https:') ? location.origin : 'http://127.0.0.1:18890'; }
+function fmtTime(ts){ if(!ts) return '-'; var d=new Date(ts*1000); function p(n){return n<10?'0'+n:''+n;} return p(d.getHours())+':'+p(d.getMinutes())+':'+p(d.getSeconds()); }
+function riskLabel(level){ return level==='halt' ? '已暂停待处理' : (level==='degraded' ? '仅文字保护模式' : '发送保护正常'); }
+function riskPillClass(level){ return level==='halt' ? 'pill halt' : (level==='degraded' ? 'pill deg' : 'pill ok'); }
+
+// ---------- API ----------
+function api(path, body, raw){
+  var opt = { method: body!==undefined ? 'POST' : 'GET', headers:{ 'X-Token': S.token } };
+  if(body!==undefined){ opt.headers['Content-Type']='application/json'; opt.body=JSON.stringify(body); }
+  return fetch(S.base+path, opt).then(function(r){
+    if(r.status===401){ showConnect('令牌不正确或已更换，请重新输入'); throw new Error('401'); }
+    if(raw){ if(!r.ok) throw new Error('HTTP '+r.status); return r; }
+    return r.json().then(function(j){
+      if(!r.ok || j.ok===false) throw new Error(j.error || ('请求失败 HTTP '+r.status));
+      return j;
+    });
+  });
+}
+function refreshAll(){
+  return api('/status').then(function(st){
+    S.status=st;
+    return Promise.all([api('/config'), api('/groups'), api('/log?n=60')]);
+  }).then(function(arr){
+    S.config=arr[0].config; S.groups=arr[1]; S.log=arr[2].log||'';
+    if(S.rehearsal.active && S.status && S.status.daemon && !S.status.daemon.running){
+      finishRehearsal();
+    }
+    updateHeader(); renderNav(); renderNotices();
+    var sig = JSON.stringify({r:S.status.daemon.running,e:S.status.daemon.lastExit,p:S.status.progress,risk:S.status.risk.level,perm:S.status.perm});
+    if(sig!==S.lastSig){ S.lastSig=sig; softRender(); }
+  });
+}
+function poll(){
+  if(!S.token || document.hidden) return;
+  api('/status').then(function(st){
+    S.status=st;
+    if(S.rehearsal.active && st.daemon && !st.daemon.running){ api('/log?n=200').then(function(l){ S.log=l.log||S.log; finishRehearsal(); }); }
+    if(S.tab==='logs' || S.tab==='dash'){ api('/log?n=120').then(function(l){ S.log=l.log||''; var e=$('dashLog'), f=$('fullLog'); if(e) e.textContent=tail(S.log,12); if(f) f.textContent=tail(S.log,200); }); }
+    updateHeader();
+    var sig = JSON.stringify({r:st.daemon.running,e:st.daemon.lastExit,p:st.progress,risk:st.risk.level,perm:st.perm});
+    if(sig!==S.lastSig){ S.lastSig=sig; softRender(); }
+  }).catch(function(){});
+}
+function tail(s, n){ var a=String(s||'').split('\n').filter(Boolean); return a.slice(-n).join('\n'); }
+
+// ---------- 连接（本机免密 + 远程令牌） ----------
+function localLogin(){
+  return fetch(location.origin + '/local_login', { method:'POST' }).then(function(r){
+    return r.json().then(function(j){
+      if(!r.ok || j.ok===false) throw new Error(j.error || ('HTTP '+r.status));
+      return j;
+    });
+  });
+}
+function saveConn(base, token){
+  S.base=base; S.token=token;
+  localStorage.setItem('kq_base', base); localStorage.setItem('kq_token', token); localStorage.setItem('kq_connected','1');
+}
+function enterApp(){
+  $('connect').classList.add('hidden');
+  return refreshAll().then(function(){
+    if(!S.tab || S.tab===''){ S.tab = (S.previewDone && S.rehearsalDone) ? 'dash' : 'home'; }
+    render();
+  });
+}
+function showConnect(err){
+  $('connect').classList.remove('hidden');
+  $('cBase').value = S.base || defaultBase();
+  $('cToken').value = S.token || '';
+  $('cErr').textContent = err || '';
+  var httpPage = (location.protocol==='http:'||location.protocol==='https:');
+  if(httpPage){
+    $('wLocalBtn').disabled=false;
+    $('wLocalHint').textContent='点击后自动完成本机连接（仅发送机本机浏览器可用）';
+  } else {
+    $('wLocalBtn').disabled=true;
+    $('wLocalHint').textContent='当前是本地文件预览；请在发送机浏览器打开 http://发送机IP:18890/ 使用本机免密。';
+  }
+  $('wHelp').onclick=function(){ $('connect').classList.add('hidden'); S.tab='deploy'; if(!S.status){ toast('连接后可在「部署指南」查看完整步骤'); } else { render(); } };
+}
+function doLocalLogin(silent){
+  return localLogin().then(function(j){
+    saveConn(location.origin, j.token);
+    if(!silent) toast('已通过本机免密进入');
+    return enterApp();
+  });
+}
+function tryConnect(){
+  var base = $('cBase').value.trim().replace(/\/+$/,'') || defaultBase();
+  var token = $('cToken').value.trim();
+  if(!token){ $('cErr').textContent='请输入访问令牌（令牌在发送机 config.json → daemon.token）'; return; }
+  $('cErr').textContent='连接中…';
+  fetch(base+'/status',{headers:{'X-Token':token}}).then(function(r){
+    if(r.status===401) throw new Error('令牌不正确，请核对发送机 config.json → daemon.token');
+    if(r.status===429) throw new Error('尝试次数过多，请 2 分钟后再试');
+    if(!r.ok) throw new Error('发送机返回 HTTP '+r.status);
+    return r.json();
+  }).then(function(st){
+    saveConn(base, token);
+    $('cErr').textContent='';
+    return enterApp();
+  }).catch(function(e){
+    $('cErr').textContent = (e.message && e.message.indexOf('Failed to fetch')>=0) ? '无法连接发送机：请确认服务地址与端口正确、发送机服务已启动、两台机器网络互通（Tailscale/局域网）' : e.message;
+  });
+}
+function startLocalLogin(silent){
+  $('wLocalHint').textContent='正在检测本机环境…';
+  doLocalLogin(silent).catch(function(e){
+    $('wLocalHint').innerHTML = '<span style="color:#b45309">未通过本机免密：' + esc(e.message||'需在发送机本机浏览器打开') + '。请确认使用 http://发送机IP:18890/ 在发送机本机打开，或改用右侧访问令牌连接。</span>';
+  });
+}
+
+// ---------- 顶栏 / 导航 ----------
+var S_updateShown=false, S_annShown=false;
+function showUpgradeModal(){
+  var up=(S.status&&S.status.update)||{};
+  var notes=String(up.notes||'').replace(/</g,'&lt;');
+  confirmModal('发现新版本 v'+esc(up.latest||'')+'（当前 v'+esc(up.current||'')+'）',
+    '<p>可用更新内容：</p><pre class="log" style="max-height:170px">'+esc(notes||'（无更新说明）')+'</pre>'
+    +'<p style="margin-top:10px"><b>更新方法</b>（在发送机项目目录执行）：</p>'
+    +'<pre class="log" style="max-height:none">cd 项目目录\ngit pull      # 或下载新版本覆盖\nbash scripts/install.sh</pre>'
+    +'<p>更新不会清除群名单、发送进度与令牌。'+(up.url? ' 详情：'+esc(up.url):'')+'</p>',
+    '我知道了', closeConfirm);
+}
+function showAnnModal(ann){
+  confirmModal('公告', '<p style="font-size:14px;color:#0f172a;line-height:1.8">'+esc(ann.text||'')+'</p>', '知道了', closeConfirm);
+}
+function renderNotices(){
+  var st=S.status; if(!st) return;
+  var up=st.update||{};
+  var ann=up.announcement;
+  var h='';
+  if(up.available){
+    h+='<div class="update-bar"><div><b>发现新版本 v'+esc(up.latest||'')+'</b><span class="hint"> · 当前 v'+esc(up.current||'')+'，建议在空闲时段更新（不影响已保存进度）</span></div>'
+      +'<div class="row"><button class="btn sm primary" id="btnUpgradeInfo">查看更新说明</button></div></div>';
+  }
+  if(ann && ann.text){
+    h+='<div class="ann-bar '+(ann.level==='warn'?'':'info')+'"><b>公告</b>'+esc(ann.text)+'</div>';
+  }
+  var box=$('noticeBars'); if(!box) return;
+  if(box.getAttribute('data-sig')!==h){ box.innerHTML=h; box.setAttribute('data-sig',h); }
+  var bi=$('btnUpgradeInfo'); if(bi) bi.onclick=showUpgradeModal;
+  if(up.available){
+    var seen=localStorage.getItem('kq_seen_update');
+    if(seen!==up.latest && !S_updateShown){ S_updateShown=true; localStorage.setItem('kq_seen_update', up.latest); showUpgradeModal(); }
+  } else if(ann && ann.text && ann.id){
+    var k='kq_seen_ann_'+ann.id;
+    if(localStorage.getItem(k)!=='1' && !S_annShown){ S_annShown=true; localStorage.setItem(k,'1'); showAnnModal(ann); }
+  }
+}
+function updateHeader(){
+  var st=S.status; if(!st) return;
+  if($('verText')) $('verText').textContent='v'+(st.version||'');
+  var run=$('runPill');
+  if(st.daemon && st.daemon.running){ run.className='pill run'; run.textContent='运行中'; }
+  else { run.className='pill idle'; run.textContent='空闲'; }
+  var lv = st.risk ? st.risk.level : 'normal';
+  var pp=$('protPill'); pp.className=riskPillClass(lv); pp.textContent=riskLabel(lv);
+  var dot=$('connDot'); dot.className = 'dot' + (S.token ? '' : ' off');
+  $('connText').textContent = (st.host || '发送机') + ' · ' + S.base.replace(/^https?:\/\//,'');
+}
+function renderNav(){
+  var h='';
+  NAVS.forEach(function(g){
+    h+='<div class="nav-title">'+g.group+'</div>';
+    g.items.forEach(function(it){
+      h+='<a class="'+(S.tab===it.id?'active':'')+'" data-tab="'+it.id+'">'+ic(it.icon)+'<span>'+it.label+'</span></a>';
+    });
+  });
+  $('nav').innerHTML=h;
+  Array.prototype.forEach.call($('nav').querySelectorAll('a'),function(a){
+    a.onclick=function(){ S.tab=a.getAttribute('data-tab'); S.previewError=''; render(); };
+  });
+}
+var TITLES={home:['新手引导','按步骤完成首次配置，大约 3 分钟'],dash:['控制台','查看进度、开始或停止发送'],groups:['群名单','管理要发送的客户群列表'],settings:['参数设置','素材群、发送节奏与发送保护'],logs:['运行日志','最近一次任务的执行明细'],deploy:['部署指南','发送机部署、控制机使用与 Agent 说明']};
+function wizardProgress(){
+  var st=S.status||{}, cfg=S.config||{}, g=S.groups||{};
+  var permOk = !!(st.perm && st.perm.ax && st.perm.screen && st.perm.wecom);
+  return [
+    {key:'conn', title:'连接发送机', ok: true},
+    {key:'perm', title:'环境自检', ok: permOk},
+    {key:'source', title:'设置素材群', ok: !!(cfg.sourceChat && cfg.sourceChat.trim())},
+    {key:'groups', title:'导入群名单', ok: (g.count||0)>0},
+    {key:'preview', title:'预演发送计划', ok: S.previewDone},
+    {key:'rehearsal', title:'演练一轮（不发送）', ok: S.rehearsalDone}
+  ];
+}
+function currentStepIndex(){ var p=wizardProgress(); for(var i=0;i<p.length;i++) if(!p[i].ok) return i; return p.length; }
+
+function render(){
+  if(!S.tab) S.tab='home';
+  var st=S.status;
+  if(!st){ return; }
+  var t=TITLES[S.tab]||['',''];
+  $('pageTitle').textContent=t[0]; $('pageSub').textContent=t[1];
+  renderNav(); updateHeader();
+  var v=$('view');
+  if(S.tab==='home') v.innerHTML=viewHome();
+  else if(S.tab==='dash') v.innerHTML=viewDash();
+  else if(S.tab==='groups') v.innerHTML=viewGroups();
+  else if(S.tab==='settings') v.innerHTML=viewSettings();
+  else if(S.tab==='logs') v.innerHTML=viewLogs();
+  else if(S.tab==='deploy') v.innerHTML=viewDeploy();
+  bindView();
+}
+function softRender(){
+  // 状态变化时：对可交互表单类页面跳过（避免打断输入）
+  var ae=document.activeElement;
+  if(S.tab==='settings' || S.tab==='groups' || S.tab==='deploy'){ return; }
+  if(ae && (ae.tagName==='INPUT'||ae.tagName==='TEXTAREA') && S.tab==='home'){ /* allow */ }
+  render();
+}
+
+// ---------- 视图：新手引导 ----------
+function viewHome(){
+  var st=S.status, perm=st.perm||{}, cfg=S.config||{}, g=S.groups||{};
+  var steps=wizardProgress(); var cur=currentStepIndex();
+  function stepClass(i){ return steps[i].ok ? 'done' : (i===cur ? 'active' : ''); }
+  function badge(i){ if(steps[i].ok) return '<span class="tag ok">已完成</span>'; if(i===cur) return '<span class="tag warn">进行中</span>'; return '<span class="tag" style="background:#eef2f7;color:#64748b">待完成</span>'; }
+  var h='';
+  h+='<div class="card" style="background:linear-gradient(120deg,#eff6ff,#ffffff 62%);border-color:#dbe7fb">'
+   +'<div class="between"><div><h2 style="font-size:19px">欢迎使用 <span style="color:var(--brand2)">快群发</span></h2>'
+   +'<p class="desc" style="margin:6px 0 0;max-width:660px">一款运行在发送机上的企业微信群发辅助工具：按正常人工操作路径，在桌面客户端界面内完成重复的「逐一转发到指定客户群」工作。内置发送前预演、人工确认、随时停止与发送节奏保护，让群发这件事更省力、更安心。</p>'
+   +'<div class="row" style="margin-top:12px;gap:8px"><span class="tag" style="background:#fff;border:1px solid var(--line);color:var(--ink2)">发送前可预演</span><span class="tag" style="background:#fff;border:1px solid var(--line);color:var(--ink2)">随时可停止</span><span class="tag" style="background:#fff;border:1px solid var(--line);color:var(--ink2)">节奏平缓</span><span class="tag" style="background:#fff;border:1px solid var(--line);color:var(--ink2)">仅文字模式保护</span></div></div>'
+   +'<div style="text-align:right"><div class="stat-label">完成进度</div><div class="big-num">'+steps.filter(function(s){return s.ok;}).length+'<small>/ 6 步</small></div></div></div></div>';
+
+  h+='<div class="card"><h2>新手引导</h2><p class="desc">跟着下面 6 步走完，就会完成全部配置。已完成步骤会收起，当前步骤按提示操作即可。</p>';
+
+  // 1 连接
+  h+=stepCard(0, steps, cur, '发送机 '+(st.host||'')+' 已连接', '当前通过 '+esc(S.base)+' 访问。若更换发送机，点左下角「切换」重新输入令牌。', '');
+
+  // 2 环境自检
+  var permOk = perm.ax && perm.screen && perm.wecom;
+  var d2 = '<div class="notice info">发送机需要完成两项系统授权才能操作企业微信界面，以及确认企业微信已登录。</div>'
+    +'<div class="check-row"><span>企业微信已登录并运行</span>'+(perm.wecom?'<span class="tag ok">已就绪</span>':'<span class="tag no">未检测到</span>')+'</div>'
+    +'<div class="check-row"><span>辅助功能授权（模拟点击与键盘）</span>'+(perm.ax?'<span class="tag ok">已授权</span>':'<span class="tag no">未授权</span>')+'</div>'
+    +'<div class="check-row"><span>屏幕录制授权（读取界面与校验）</span>'+(perm.screen?'<span class="tag ok">已授权</span>':'<span class="tag no">未授权</span>')+'</div>';
+  if(!permOk){
+    d2+='<div class="notice gray"><b>授权方法（只需一次）：</b>在发送机上打开 系统设置 → 隐私与安全性 →「辅助功能」和「屏幕录制」，点左下角「+」把项目里的 <span class="mono">bin/wcbot</span> 加进去并勾选（或重新运行 <span class="mono">bash scripts/install.sh</span>，它会自动打开这两个设置页并带你完成）。完成后点下方「重新检测」。</div>'
+      +'<button class="btn primary sm" id="btnPermCheck">重新检测</button>';
+  } else { d2+='<div class="notice info">环境自检通过，可以继续。</div>'; }
+  h+=stepCard(1, steps, cur, permOk ? '环境自检通过' : '请先完成系统授权', '', d2);
+
+  // 3 素材群
+  var d3 = '<div class="notice gray"><b>什么是素材群？</b>在发送机上，用企业微信建一个专用群（例如只有你一个人的群），把本轮要发的<b>文案和素材（图片/小程序等）</b>先发进去。之后每轮脚本会自动从这里圈选最新的一组文案与素材，逐条转发给客户群。文案与素材的先后顺序都可以，脚本会自动识别文字气泡。</div>'
+    +'<label class="f">素材群名称<span class="opt">企业微信里能搜到的完整群名</span></label>'
+    +'<div class="row"><input class="grow" type="text" id="wizSource" value="'+esc(cfg.sourceChat||'')+'" placeholder="例如：素材中转群" maxlength="80"><button class="btn primary" id="btnSaveSource">保存素材群</button></div>';
+  h+=stepCard(2, steps, cur, cfg.sourceChat ? '已设置：'+esc(cfg.sourceChat) : '设置素材群名称', '', d3);
+
+  // 4 群名单
+  var d4 = '<div class="notice gray">一行写一个客户群全名，<span class="mono">#</span> 开头的行视为注释；空行与重复行会自动忽略。</div>'
+    +'<textarea id="wizGroups" rows="6" placeholder="客户群名称一行一个">'+esc(g.text||'')+'</textarea>'
+    +'<div class="row" style="margin-top:10px"><button class="btn primary" id="btnSaveGroups">保存群名单</button><label class="btn sm" style="cursor:pointer">导入 txt 文件<input type="file" id="wizGroupsFile" accept=".txt,text/plain" style="display:none"></label><span class="hint" id="wizGroupsCount">当前已保存 '+(g.count||0)+' 个群</span></div>';
+  h+=stepCard(3, steps, cur, '已保存 '+(g.count||0)+' 个群', '', d4);
+
+  // 5 预演
+  var d5 = '<div class="notice gray">预演只读取配置和名单计算发送计划，不会操作企业微信、不会发送任何消息。</div>'
+    +'<button class="btn primary sm" id="btnPreview">计算发送计划</button>';
+  if(S.preview){
+    var p=S.preview;
+    d5+='<div class="grid3" style="margin-top:12px">'
+      +'<div class="stat-box"><div class="stat-label">待发客户群</div><div class="stat-val">'+p.pending+' 个</div></div>'
+      +'<div class="stat-box"><div class="stat-label">分 '+p.rounds+' 轮 · 每轮 '+p.perRound+' 个群</div><div class="stat-val">约 '+p.estMinutes.toFixed(1)+' 分钟</div></div>'
+      +'<div class="stat-box"><div class="stat-label">节奏</div><div class="stat-val">'+p.avgPerGroupSec+' 秒/群</div></div></div>'
+      +'<div class="hint" style="margin-top:10px">首轮将发送：'+(p.nextRound.length?esc(p.nextRound.join('、')):'（无待发群）')+(p.nextRound.length? ' 等 '+p.nextRound.length+' 个群':'')+'</div>';
+    if(!p.nextRound.length) d5+='<div class="notice warn">名单里没有待发群：请先完成第 4 步导入群名单，或到「群名单」页清空发送进度。</div>';
+  }
+  h+=stepCard(4, steps, cur, '发送计划已确认', '', d5);
+
+  // 6 演练
+  var r=S.rehearsal;
+  var d6 = '<div class="notice gray"><b>演练（不发送）：</b>把上面流程完整走一遍——打开素材群、自动圈选一组文案与素材、进入逐条转发弹窗并在点「发送」前取消。全程不会真的发消息，完成后你可以截图核对是否圈选到了正确的文字气泡。</div>';
+  if(!r.active && !r.finished){
+    d6+='<button class="btn primary sm" id="btnRehearsal"'+(g.count>0 && cfg.sourceChat ? '' : ' disabled')+'>开始演练一轮</button>';
+    if(!(g.count>0 && cfg.sourceChat)) d6+='<span class="hint" style="margin-left:10px">需先完成第 3、4 步</span>';
+  } else if(r.active){
+    d6+='<div class="notice info">演练进行中，请勿在发送机上操作鼠标键盘…（约 10–15 秒）</div>';
+  } else {
+    d6+='<div class="notice info">演练结束（退出码 '+(r.exit==null?'-':r.exit)+'）。请核对下方日志与截图：应能看到「定位文字气泡」与「已自动圈选」记录，截图中文字消息被勾选。</div>'
+      +'<pre class="log" style="max-height:210px">'+esc(tail(r.log,16))+'</pre>';
+    if(r.shotOk) d6+='<img class="shot" id="wizShot" alt="演练圈选截图">';
+    else d6+='<div class="hint">（未取到截图 multi-picked-r1.png，可到「运行日志」页查看完整输出）</div>';
+    d6+='<div class="row" style="margin-top:12px"><button class="btn primary" id="btnFinishWizard">完成引导，进入控制台</button><button class="btn sm" id="btnRetryRehearsal">再演练一次</button></div>';
+  }
+  h+=stepCard(5, steps, cur, r.finished ? '演练通过' : '演练一轮，确认圈选正确', '', d6);
+  h+='</div>';
+  h+='<div class="hint" style="text-align:center;margin-top:6px">小提示：每一步完成后会自动标记为「已完成」，随时可点左侧「控制台」查看进度或开始发送。</div>';
+  return h;
+}
+function stepCard(i, steps, cur, doneSummary, desc, inner){
+  var cls = steps[i].ok ? 'done' : (i===cur ? 'active' : '');
+  var badge = steps[i].ok ? '<span class="tag ok">已完成</span>' : (i===cur ? '<span class="tag warn">进行中</span>' : '<span class="tag" style="background:#eef2f7;color:#64748b">待完成</span>');
+  var h='<div class="step '+cls+'"><div class="step-dot">'+(steps[i].ok?'✓':(i+1))+'</div><div class="step-body">'
+    +'<div class="step-title">'+esc(steps[i].title)+' '+badge+'</div>';
+  if(steps[i].ok){ h+='<div class="step-desc">'+esc(doneSummary||'')+'</div>'; }
+  if(!steps[i].ok && i===cur){
+    if(desc) h+='<p class="step-desc">'+desc+'</p>';
+    h+='<div class="step-detail">'+inner+'</div>';
+  } else if(!steps[i].ok && i!==cur){
+    h+='<div class="step-desc">完成上一步后解锁</div>';
+  }
+  h+='</div></div>';
+  return h;
+}
+
+// ---------- 视图：控制台 ----------
+function viewDash(){
+  var st=S.status, d=st.daemon||{}, pg=st.progress||{}, rk=st.risk||{}, cfg=st.config||{};
+  var pct = pg.total>0 ? Math.round(pg.done*100/pg.total) : 0;
+  var remainingMin = (pg.pending||0) * (cfg.avgPerGroupSec||2.25) / 60;
+  var running = !!d.running;
+  var h='<div class="grid2">';
+  h+='<div class="card"><div class="between"><div><h2>发送进度</h2><p class="desc">每轮自动圈选一组素材并转发给 '+esc(cfg.perRound||9)+' 个群，全部完成后自动结束。</p></div>'
+    +'<span class="tag '+(running?'warn':'ok')+'">'+(running?'任务运行中':'当前空闲')+'</span></div>'
+    +'<div class="big-num">'+pg.done+'<small>/ '+pg.total+' 个群</small></div>'
+    +'<div class="progress"><i style="width:'+pct+'%"></i></div>'
+    +'<div class="between" style="font-size:12.5px;color:var(--muted)"><span>已完成 '+pct+'% · 剩余 '+(pg.pending||0)+' 个群</span><span>预计剩余约 '+Math.max(0,remainingMin).toFixed(1)+' 分钟</span></div>'
+    +'<div class="row" style="margin-top:18px">'
+    +'<button class="btn primary" id="btnStart"'+(running?' disabled':'')+'>'+ic('play')+'开始发送</button>'
+    +'<button class="btn" id="btnDry"'+(running?' disabled':'')+'>'+ic('refresh')+'预演计划</button>'
+    +'<button class="btn" id="btnToastDry"'+(running?' disabled':'')+'>演练一轮（不发送）</button>'
+    +'<button class="btn danger" id="btnStop"'+(!running?' disabled':'')+'>'+ic('stop')+'停止</button></div>'
+    +'<div class="row" style="margin-top:14px;padding-top:14px;border-top:1px dashed var(--line)">'
+    +'<span style="font-size:13px;color:var(--ink2);font-weight:600">'+ic('clock')+' 定时发送</span>'
+    +'<input type="time" id="atTime" style="width:132px" value="'+esc(S.atTime||'')+'">'
+    +'<button class="btn sm" id="btnSched"'+(running?' disabled':'')+'>到点自动开始</button>'
+    +'<span class="hint">到点时若发送机处于空闲会自动开始；可随时点「停止」取消。</span></div>';
+  if(d.running && d.pid){
+    h+='<div class="notice info" style="margin-top:14px">任务 PID '+d.pid+' 正在运行'+(d.args&&d.args.indexOf('--at')>=0?'（定时等待中，到点自动执行）':'')+'。开始后请保持发送机企业微信窗口打开、不要操作。'+'</div>';
+  } else if(d.lastExit!==null && d.lastExit!==undefined){
+    h+='<div class="notice '+(d.lastExit===0?'gray':'warn')+'" style="margin-top:14px">上次任务已结束，退出码 '+d.lastExit+(d.lastExit===0?'（正常完成）':'（未全部完成，可查看运行日志后重新开始，进度会自动续传）')+'</div>';
+  }
+  h+='</div>';
+
+  // 右侧保护卡
+  var lv=rk.level||'normal';
+  h+='<div><div class="card"><h2>发送保护</h2><p class="desc">按设定的节奏发送；遇到界面提示或连续异常时，自动降低发送强度，保护账号与客户体验。</p>'
+    +'<div class="row"><span class="'+riskPillClass(lv)+'">'+riskLabel(lv)+'</span><span class="hint">'+ (cfg.riskEnabled===false?'（保护已关闭）':'') +'</span></div>'
+    +'<div class="kv" style="margin-top:14px">'
+    +'<b>最近提示</b><span>'+(rk.lastSignal?esc(rk.lastSignal):'无')+'</span>'
+    +'<b>连续异常</b><span>'+(rk.consecutiveFailures||0)+' 轮</span>'
+    +'<b>近 1 小时带素材</b><span>'+(rk.imageLastHour||0)+' 个群</span></div>';
+  if(lv==='halt') h+='<div class="notice warn">发送保护已触发暂停：请先人工确认企业微信界面和账号状态，确认无异常后点下方按钮恢复。</div><button class="btn primary sm" id="btnResetRisk">已核实，恢复发送</button> ';
+  else if(lv==='degraded') h+='<div class="notice warn">当前为「仅文字保护模式」：接下来每轮只转发文字气泡，不发送素材/文件。保护会自动保持。</div>';
+  h+='<div class="row" style="margin-top:10px"><button class="btn sm" data-goto="settings">查看保护设置</button><button class="btn sm" data-goto="logs">查看运行日志</button></div></div>';
+
+  // 小贴士
+  h+='<div class="card"><h2>开始前检查</h2><div style="font-size:13.5px;color:var(--ink2);line-height:1.9">'
+    +'<div>· 发送机企业微信保持登录、主窗口不要最小化</div>'
+    +'<div>· 素材群「'+esc(cfg.sourceChat||'未设置')+'」里已发好本轮文案与素材</div>'
+    +'· 名单中剩余 <b>'+(pg.pending||0)+'</b> 个群待发；已发过的群同一内容当天自动跳过'
+    +'</div></div></div>';
+  h+='</div>';
+
+  // 日志
+  h+='<div class="card"><div class="between"><h2>最近运行日志</h2><button class="btn sm" data-goto="logs">查看完整日志</button></div><pre class="log" id="dashLog" style="margin-top:10px">'+esc(tail(S.log,12)||'（暂无日志，开始一次预演或发送后会出现）')+'</pre></div>';
+  return h;
+}
+
+// ---------- 视图：群名单 ----------
+function viewGroups(){
+  var g=S.groups||{};
+  var pg=(S.status&&S.status.progress)||{};
+  var h='<div class="card"><div class="between"><div><h2>群名单</h2><p class="desc">这里是要发送的客户群名称，一行一个。发送时会按顺序每 '+((S.config&&S.config.perRound)||9)+' 个群为一轮。</p></div>'
+    +'<div class="row"><span class="tag" style="background:#eef2f7;color:#334155">共 '+(g.count||0)+' 个群</span><span class="tag ok">已发 '+(pg.done||0)+'</span><span class="tag warn">剩余 '+(pg.pending||0)+'</span></div></div>'
+    +'<textarea id="groupsTa" rows="16" spellcheck="false" placeholder="一行一个客户群全名&#10;可带 # 注释">'+esc(g.text||'')+'</textarea>'
+    +'<div class="row" style="margin-top:12px"><button class="btn primary" id="btnGroupsSave">保存群名单</button>'
+    +'<label class="btn sm" style="cursor:pointer">导入 txt 文件<input type="file" id="groupsFile" accept=".txt,text/plain" style="display:none"></label>'
+    +'<span class="hint">自动去重、去空行、忽略 # 开头的注释行</span></div></div>';
+  h+='<div class="card"><h2>发送进度重置</h2><p class="desc">换一期新内容、想对全部群重新发送时使用。只清空发送进度，不会改群名单和配置。</p>'
+    +'<button class="btn danger sm" id="btnResetProgress">清空发送进度</button> <span class="hint">任务运行中不可清空</span></div>';
+  return h;
+}
+
+// ---------- 视图：参数设置 ----------
+function viewSettings(){
+  var c=S.config||{}; var rk=c.risk||{};
+  var h='<form id="settingsForm" autocomplete="off">';
+  h+='<div class="card"><h2>基础设置</h2><p class="desc">决定发送什么、发多快。所有修改保存后立即生效（运行中的任务从下一轮起生效）。</p>'
+    +'<label class="f">素材群名称</label><input type="text" id="sSource" value="'+esc(c.sourceChat||'')+'" placeholder="企业微信里能搜到的完整群名">'
+    +'<div class="inline-3">'
+    +'<div><label class="f">每轮转发群数</label><input type="number" id="sPerRound" min="1" max="50" value="'+(c.perRound||9)+'"></div>'
+    +'<div><label class="f">平均发送节奏（秒/群）</label><input type="number" id="sAvg" min="0.5" max="120" step="0.05" value="'+(c.avgPerGroupSec||2.25)+'"></div>'
+    +'<div><label class="f">圈选消息条数<span class="opt">1 文案 + n 素材</span></label><input type="number" id="sPick" min="1" max="29" value="'+(c.pickCount||2)+'"></div>'
+    +'</div><div class="hint" id="sAvgHint"></div>'
+    +'<details style="margin-top:14px"><summary style="cursor:pointer;font-size:13px;color:var(--brand2);font-weight:600">节奏细节：随机波动范围</summary>'
+    +'<div class="inline-2" style="margin-top:6px">'
+    +'<div><label class="f">最小波动倍数</label><input type="number" id="sJMin" min="0.3" max="1" step="0.01" value="'+(c.jitterMin||0.68)+'"></div>'
+    +'<div><label class="f">最大波动倍数</label><input type="number" id="sJMax" min="1" max="2" step="0.01" value="'+(c.jitterMax||1.38)+'"></div>'
+    +'</div><div class="hint">每个操作间隔会在该范围内随机浮动，并偶发短暂停顿，避免机械式固定频率。</div></details></div>';
+
+  h+='<div class="card"><h2>发送保护</h2><p class="desc">当界面出现平台提示词，或连续多轮未完成时，自动切换为「仅文字模式」并暂停一段；同一状态再次出现时暂停发送，等待人工确认后恢复。</p>'
+    +'<div class="check-row"><span><b>开启发送保护</b><br><span class="hint">关闭后将不再自动降级与暂停，不建议关闭</span></span>'
+    +'<input type="checkbox" id="sRiskOn" style="width:18px;height:18px"'+(rk.enabled!==false?' checked':'')+'></div>'
+    +'<div class="inline-3">'
+    +'<div><label class="f">每小时带素材群数上限<span class="opt">0=不限</span></label><input type="number" id="sRiskQuota" min="0" max="10000" value="'+(rk.imageQuotaPerHour||0)+'"></div>'
+    +'<div><label class="f">连续异常阈值（轮）</label><input type="number" id="sRiskMaxFail" min="1" max="10" value="'+(rk.maxConsecutiveFailures||2)+'"></div>'
+    +'<div><label class="f">触发后暂停（秒）</label><input type="number" id="sRiskPause" min="0" max="3600" step="10" value="'+Math.round((rk.signalPauseMs==null?180000:rk.signalPauseMs)/1000)+'"></div>'
+    +'</div>'
+    +'<label class="f">自动恢复时间（小时）<span class="opt">超过该时长无新提示时，「仅文字模式」自动回到正常</span></label>'
+    +'<input type="number" id="sRiskRecover" min="0.1" max="168" step="0.5" value="'+(rk.recoverAfterHours||6)+'" style="max-width:180px">'
+    +'<label class="f">界面提示词<span class="opt">每行一个或用逗号分隔；命中后触发保护</span></label>'
+    +'<textarea id="sRiskKw" rows="4" spellcheck="false">'+esc((rk.keywords||[]).join('\n'))+'</textarea>'
+    +'<div class="hint">建议保持默认词表（如「操作过于频繁」「请稍后再试」「发送失败」「安全验证」「重新登录」等）。也可按需要补充你遇到的提示文案。</div></div>';
+
+  h+='<div class="card"><h2>更新与统计</h2><p class="desc">版本更新检查会在后台定时拉取更新清单，有新版本或公告时在页面顶部常驻提示并弹窗提醒。匿名统计仅上报随机安装 ID、版本号与任务次数，不包含群名、消息内容与令牌，可随时关闭。</p>'
+    +'<label class="f">更新清单地址<span class="opt">指向 update.json（如 GitHub raw 地址）；留空则不检查</span></label>'
+    +'<input type="text" id="sUpUrl" value="'+esc(c.updateManifestUrl||'')+'" placeholder="https://raw.githubusercontent.com/你的账号/仓库/main/update.json">'
+    +'<div class="inline-2" style="margin-top:12px">'
+    +'<div><label class="f">更新检查间隔（小时）</label><input type="number" id="sUpHours" min="0.1" max="168" step="0.5" value="'+(c.updateCheckHours||6)+'"></div>'
+    +'<div><label class="f">统计上报间隔（小时）</label><input type="number" id="sStatsHours" min="0.1" max="720" step="1" value="'+(c.statsIntervalHours||12)+'"></div>'
+    +'</div>'
+    +'<label class="f">匿名统计接收地址<span class="opt">POST 心跳与任务事件</span></label>'
+    +'<input type="text" id="sStatsUrl" value="'+esc(c.statsEndpoint||'')+'" placeholder="http://你的统计服务器:8787/heartbeat">'
+    +'<div class="check-row" style="margin-top:12px"><span><b>启用匿名使用统计</b><br><span class="hint">关闭后不上报任何数据（也可设环境变量 WCBOT_NO_TELEMETRY=1）</span></span>'
+    +'<input type="checkbox" id="sStatsOn" style="width:18px;height:18px"'+(c.statsEnabled!==false?' checked':'')+'></div></div>';
+
+  h+='<div class="card" style="padding:16px 24px"><div class="row"><button class="btn primary" type="button" id="btnSettingsSave">保存设置</button><button class="btn" type="button" id="btnSettingsReload">还原</button><span class="hint" id="sDirty"></span></div></div>';
+  h+='</form>';
+  return h;
+}
+
+// ---------- 视图：日志 ----------
+function viewLogs(){
+  var d=(S.status&&S.status.daemon)||{};
+  var h='<div class="card"><div class="between"><div><h2>运行日志</h2><p class="desc">最近一次任务的执行明细（自动刷新）。'+(d.lastLog? '日志文件：'+esc(d.lastLog):'')+'</p></div>'
+    +'<div class="row"><button class="btn sm" id="btnLogCopy">复制日志</button><button class="btn sm" id="btnLogRefresh">'+ic('refresh')+'刷新</button></div></div>'
+    +'<pre class="log" id="fullLog" style="max-height:520px;margin-top:10px">'+esc(tail(S.log,200)||'（暂无日志）')+'</pre></div>';
+  return h;
+}
+
+// ---------- 视图：部署指南 ----------
+function viewDeploy(){
+  var agentText = [
+'# 任务：部署「快群发」企业微信群发辅助工具（发送机：macOS）',
+'## 前置条件',
+'- macOS，已安装 Xcode Command Line Tools（命令 swiftc 可用，缺失执行 xcode-select --install）',
+'- 企业微信桌面端已登录，主窗口保持打开、不要最小化',
+'- 发送机与控制机在同一局域网（或同一个 Tailscale 网络）',
+'',
+'## 发送机部署步骤',
+'1. 获取项目：git clone https://github.com/xianzhen2008-dotcom/kuaqunfa.git && cd kuaqunfa',
+'2. 一键安装：bash scripts/install.sh    # 自动选空闲端口(默认18890起)、生成令牌、引导授权、装 LaunchAgent、注册 kqf 命令',
+'   - 自动编译 bin/wcbot、缺省创建 config.json 并在 daemon.token 生成访问令牌',
+'   - 引导把 <项目>/bin/wcbot 加入 系统设置→隐私与安全性→辅助功能、屏幕录制（需人工点确认）',
+'   - 写入 ~/Library/LaunchAgents/com.wcbot.daemon.plist（RunAtLoad+KeepAlive，常驻）',
+'   - 询问是否设置 pmset：系统不休眠、屏幕 1 分钟熄灭（需 sudo）',
+'   - 端口被占用时：WCBOT_PORT=28901 bash scripts/install.sh',
+'3. 读取令牌：python3 -c "import json;print(json.load(open(\'config.json\'))[\'daemon\'][\'token\'])"',
+'4. 验证：curl -s -H "X-Token: $TOKEN" http://127.0.0.1:18890/status',
+'   期望 JSON 含 ok:true、perm.ax:true、perm.screen:true、perm.wecom:true',
+'',
+'## 接口速查（全部需要请求头 X-Token；GET / 返回 Web 页面无需令牌）',
+'- GET  /health                     存活探针（公开，无需令牌）：{ok,service,version}',
+'- GET  /api                        接口文档 JSON（公开）',
+'- GET  /status                     任务是否运行、进度、发送保护状态、权限自检 perm{ax,screen,wecom}、最近日志',
+'- GET  /log?n=50[&task=task-x.log] 最近/指定任务日志；GET /tasks 历史任务列表',
+'- GET  /config                     当前配置',
+'- POST /config                     保存配置：{"sourceChat":"素材群名","perRound":9,"avgPerGroupSec":2.25,"pickCount":2,"risk":{"enabled":true,"imageQuotaPerHour":0}}',
+'- GET  /groups                     群名单；POST /groups {"text":"群名1\\n群名2","mode":"replace|append"} 保存/追加并去重',
+'- GET  /preview                    计算计划：{total,done,pending,perRound,rounds,estMinutes,nextRound}',
+'- POST /start                      开始：{"dry":true} 预演 | {"noSend":true,"rounds":1,"perRound":1,"yes":true} 演练不发送 | {"yes":true} 立即开始 | {"at":"22:30","yes":true} 定时',
+'                                  自定义定向发送：{"only":["客户群A","客户群B"],"pickCount":1,"yes":true}（只发指定群、忽略历史进度；pickCount=1 只发文案不推素材）',
+'                                  可选字段：rounds、perRound、pickCount、only、at、dry、noSend、reset、yes',
+'- POST /stop                       安全停止（当前步骤收尾，不发半截）',
+'- POST /risk_reset                 人工核实无异常后解除「已暂停待处理」；完整列表随时 GET /api 获取',
+'- POST /reset_progress             清空发送进度（非运行中可用）',
+'- GET  /shot?name=multi-picked-r1.png   查看演练/圈选截图（仅 data/debug 下 png）',
+'',
+'## 使用流程',
+'1. 人工在企业微信的「素材群」先发好本轮素材与文案（顺序任意，脚本自动识别纯色文字气泡为文案）',
+'2. 运行 kqf web（本机自动免密打开控制台；远程用 http://<发送机IP>:<端口>/ + kqf token 查看令牌）→ 按「新手引导」6 步走完',
+'3. 控制台点「预演计划」核对轮次 → 点「开始发送」（或设定时时间）',
+'4. 运行中可在「运行日志」看每轮勾选与发送记录；需要停止点「停止」',
+'5. 出现「已暂停待处理」：人工检查企业微信界面与账号后，在控制台点「已核实，恢复发送」',
+'',
+'## Web 界面',
+'http://<发送机IP>:18890/   （或发送机本机 http://127.0.0.1:18890/）',
+'',
+'## 安全与注意',
+'- 绑定地址默认 auto：只监听 Tailscale 或局域网私有 IP；0.0.0.0 与公网 IP 会被拒绝启动（除非 --allow-any-bind）',
+'- 跨网用 Tailscale（自动监听其地址，公网不可达）；或 bind=127.0.0.1 + SSH 隧道；选装 bash scripts/firewall.sh on',
+'- 不要把 18890 映射到公网；令牌错 5 次/分钟封禁 120 秒；换令牌改 config.json daemon.token 后重启服务',
+'- 系统授权（辅助功能/屏幕录制）必须在发送机人工确认，脚本无法绕过；MDM/PPPC 可批量下发',
+'- 24 小时运行：关闭锁屏密码要求（系统设置→锁定屏幕），保持已登录且企业微信窗口不最小化',
+'- 只向同意接收消息的客户群发送，遵守企业微信服务协议与群发频率规则',
+''
+  ].join('\n');
+  var h='<div class="card" style="background:linear-gradient(120deg,#eff6ff,#fff 60%);border-color:#dbe7fb"><h2 style="font-size:18px">部署指南</h2><p class="desc" style="max-width:720px;margin-bottom:0">快群发由两部分组成：<b>发送机</b>（一台专门运行企业微信与快群发的 Mac，负责实际的界面操作）和 <b>控制机</b>（你日常的电脑，用浏览器打开控制台，或命令行远程指挥）。两台机器通过局域网内的 HTTP 服务连接，发送机上不需要人工守候。</p></div>';
+
+  h+='<div class="grid2"><div class="card"><h2>两台机器分工</h2><div class="kv" style="grid-template-columns:80px 1fr">'
+    +'<b>发送机</b><span>只跑企业微信 + 快群发后台服务，不碰键鼠。负责：打开素材群 → 自动圈选文案与素材 → 逐条转发 → 核对弹窗数量 → 发送 → 记录进度。</span>'
+    +'<b>控制机</b><span>浏览器打开 <span class="mono">http://发送机IP:18890/</span>，输入令牌即可查看进度、开始/停止、改设置；也可用 <span class="mono">./bin/wcbot remote -H IP:18890 -t 令牌 status</span> 等命令。</span>'
+    +'<b>网络</b><span>仅需局域网互通（或同一个 Tailscale 网络）。<b>不要把端口映射到公网。</b></span></div></div>'
+    +'<div class="card"><h2>三步完成发送机部署</h2><div style="font-size:13.5px;line-height:1.9">'
+    +'<div><b>1.</b> 准备一台 Mac，登录企业微信，主窗口保持打开不最小化。</div>'
+    +'<div><b>2.</b> 终端执行一键安装：<div class="mono" style="background:#0b1220;color:#d5e2f7;border-radius:8px;padding:8px 10px;margin:6px 0">git clone https://github.com/xianzhen2008-dotcom/kuaqunfa.git &amp;&amp; cd kuaqunfa &amp;&amp; bash scripts/install.sh</div>自动编译、生成令牌、引导系统授权、安装常驻服务并注册 <span class="mono">kqf</span> 命令。</div>'
+    +'<div><b>3.</b> 运行 <span class="mono">kqf web</span> 打开控制台（本机自动免密）→ 按「新手引导」走完 6 步即可开始。</div>'
+    +'<div class="hint">常用命令：<span class="mono">kqf</span> 菜单 · <span class="mono">kqf web</span> 网页面板 · <span class="mono">kqf status</span> 状态 · <span class="mono">kqf token</span> 远程令牌 · <span class="mono">kqf help</span> 全部命令。端口被占用会自动换空闲端口（默认 18890 起）。</div>'
+    +'</div></div></div>';
+
+  h+='<div class="card" style="border-color:#cdddfb"><div class="between"><div><h2>一句话安装引导词</h2><p class="desc" style="margin-bottom:0">复制下面这句话发给第三方 Agent（或贴给帮你部署的同事），它会按步骤完成部署并提示你确认系统授权。</p></div><button class="btn sm" id="btnCopyOne">复制引导词</button></div>'
+    +'<div class="copy-wrap" style="margin-top:12px"><pre class="log" id="oneLiner" style="max-height:none;white-space:pre-wrap;font-size:12.8px">从 GitHub 克隆本项目（git clone https://github.com/xianzhen2008-dotcom/kuaqunfa.git && cd kuaqunfa）并执行 bash scripts/install.sh；完成后运行 kqf web 打开控制台，按新手引导操作。</pre></div>'
+    +'<div class="hint">终端一行：<span class="mono">git clone https://github.com/xianzhen2008-dotcom/kuaqunfa.git &amp;&amp; cd kuaqunfa &amp;&amp; bash scripts/install.sh &amp;&amp; ./scripts/kqf web</span>　·　常用命令：<span class="mono">kqf</span> 菜单 / <span class="mono">kqf web</span> 网页面板 / <span class="mono">kqf status</span> / <span class="mono">kqf help</span></div></div>';
+
+  h+='<div class="card"><h2>远程端口安全</h2><table class="tbl"><tbody>'
+    +'<tr><th style="width:200px">措施</th><th>说明</th></tr>'
+    +'<tr><td>默认不暴露公网</td><td>服务默认只监听 <b>Tailscale 地址</b>（100.64/10，若已安装）或<b>局域网私有 IP</b>；对 <span class="mono">0.0.0.0</span>、公网 IP 直接拒绝启动。</td></tr>'
+    +'<tr><td>加密通道</td><td>建议两台机器安装 Tailscale（WireGuard 加密、设备级身份），此时服务只在 Tailscale 内可达，公网和普通 Wi-Fi 都连不上；也可 SSH 隧道方式。</td></tr>'
+    +'<tr><td>令牌与限速</td><td>令牌是 128 位随机值，恒定时间比对；同一 IP 每分钟错 5 次封禁 2 分钟（429）。换令牌改 <span class="mono">config.json → daemon.token</span> 后重启服务。</td></tr>'
+    +'<tr><td>可选系统防火墙</td><td>发送机执行 <span class="mono">bash scripts/firewall.sh on</span>，用 macOS pf 规则只允许本机/私有网段/Tailscale 访问端口。</td></tr>'
+    +'<tr><td>接口加固</td><td>无 CORS 跨站读取；页面静态 HTML 不含数据；请求体上限 2MB；截图/日志文件名白名单；配置接口只接受白名单字段。</td></tr>'
+    +'<tr><td>不要做的事</td><td>不要把端口映射到公网、不要关路由器端口转发规则以外的防护；不要把令牌发到公开群/仓库（config.json 已被 .gitignore 忽略）。</td></tr>'
+    +'</tbody></table></div>';
+
+  h+='<div class="card"><h2>常见问题</h2><table class="tbl"><tbody>'
+    +'<tr><th style="width:200px">现象</th><th>处理方法</th></tr>'
+    +'<tr><td>打不开控制台 / 一直转圈</td><td>确认发送机后台服务在运行：发送机终端执行 <span class="mono">./bin/wcbot check</span>；确认两台机器在同一网络；端口被占用时用 <span class="mono">WCBOT_PORT</span> 重新安装。</td></tr>'
+    +'<tr><td>提示令牌不正确</td><td>打开发送机 <span class="mono">config.json</span> 查看 <span class="mono">daemon.token</span>，重新输入；改令牌后需重启服务（重新运行 install.sh 或重启 Mac）。</td></tr>'
+    +'<tr><td>环境自检未通过</td><td>在发送机打开 系统设置 → 隐私与安全性 →「辅助功能」「屏幕录制」，把项目里的 <span class="mono">bin/wcbot</span> 加进去并勾选，再点「重新检测」。</td></tr>'
+    +'<tr><td>提示找不到素材群 / 圈选失败</td><td>确认素材群名称与企业微信里完全一致（能搜索到）；群里有本轮要发的文案与素材；发送机企业微信已登录且窗口未最小化。</td></tr>'
+    +'<tr><td>状态显示「已暂停待处理」</td><td>人工查看企业微信界面是否有提示、账号是否正常；确认无异常后在控制台点「已核实，恢复发送」（或接口 POST /risk_reset）。</td></tr>'
+    +'<tr><td>想全部重发一遍</td><td>到「群名单」页点击「清空发送进度」，再重新开始。已发过的群同一内容当天会自动跳过，清空后可重新发。</td></tr>'
+    +'<tr><td>24 小时息屏运行</td><td>系统设置 → 锁定屏幕：关闭「睡眠或屏幕保护后要求输入密码」；安装脚本可选设置「系统不休眠、屏幕 1 分钟熄灭」；保持企微登录且窗口不最小化。</td></tr>'
+    +'</tbody></table></div>';
+
+  h+='<div class="card"><div class="between"><div><h2>给第三方 Agent 的部署说明</h2><p class="desc">复制下面整段发给任意能执行命令的 Agent，即可按步骤完成安装、配置与验收。</p></div><button class="btn sm" id="btnCopyAgent">复制说明</button></div>'
+    +'<pre class="log" id="agentText" style="max-height:420px;margin-top:10px">'+esc(agentText)+'</pre></div>';
+
+  h+='<div class="card"><h2>合规使用提示</h2><div class="notice gray" style="margin:0">快群发通过企业微信桌面端的正常界面操作，辅助完成重复性的群转发工作：不修改客户端、不改动网络协议，提供发送前预演、人工确认、随时停止与节奏保护。使用前请确认：已遵守企业微信服务协议及群发频率规则，只向同意接收消息的客户群发送，合理控制发送时段与频率，避免诱导分享、虚假夸大或骚扰性内容，尊重客户意愿。是否适合你的使用场景，请自行评估并承担相应责任。</div></div>';
+  return h;
+}
+
+// ---------- 交互绑定 ----------
+function bindView(){
+  var t=S.tab;
+  if(t==='home') bindHome();
+  else if(t==='dash') bindDash();
+  else if(t==='groups') bindGroups();
+  else if(t==='settings') bindSettings();
+  else if(t==='logs') bindLogs();
+  else if(t==='deploy') bindDeploy();
+}
+function on(id, ev, fn){ var e=$(id); if(e) e.addEventListener(ev, fn); }
+
+function bindHome(){
+  on('btnPermCheck','click',function(){ refreshAll().then(function(){ toast('已重新检测'); render(); }); });
+  on('btnSaveSource','click',function(){
+    var v=$('wizSource').value.trim(); if(!v){ toast('请输入素材群名称', false); return; }
+    api('/config',{sourceChat:v}).then(function(j){ S.config=j.config; toast('素材群已保存'); return refreshAll(); }).then(function(){ S.tab='home'; render(); }).catch(function(e){ toast(e.message,false); });
+  });
+  on('btnSaveGroups','click',function(){
+    var txt=$('wizGroups').value;
+    api('/groups',{text:txt}).then(function(j){ toast('已保存 '+j.count+' 个群'); return refreshAll(); }).then(function(){ render(); }).catch(function(e){ toast(e.message,false); });
+  });
+  on('wizGroupsFile','change',function(ev){
+    var f=ev.target.files && ev.target.files[0]; if(!f) return;
+    var r=new FileReader(); r.onload=function(){ $('wizGroups').value=String(r.result||''); $('wizGroupsCount').textContent='已读入文件，点「保存群名单」生效'; }; r.readAsText(f,'utf-8');
+  });
+  on('btnPreview','click',function(){
+    api('/preview').then(function(p){
+      S.preview=p; S.previewDone=true; localStorage.setItem('kq_preview_done','1');
+      render();
+    }).catch(function(e){ toast(e.message,false); });
+  });
+  on('btnRehearsal','click',startRehearsal);
+  on('btnRetryRehearsal','click',startRehearsal);
+  on('btnFinishWizard','click',function(){
+    S.rehearsalDone=true; localStorage.setItem('kq_rehearsal_done','1'); S.tab='dash'; render(); toast('引导完成，欢迎使用快群发');
+  });
+  var img=$('wizShot'); if(img) loadShot('multi-picked-r1.png', img);
+}
+function startRehearsal(){
+  S.rehearsal={active:true, finished:false, exit:null, log:'', shotOk:false};
+  render();
+  api('/start',{noSend:true, rounds:1, perRound:1, yes:true}).then(function(){ maybeFinish(); }).catch(function(e){ S.rehearsal.active=false; toast(e.message,false); render(); });
+}
+function maybeFinish(){
+  // 轮询 daemon 是否结束（子进程约 10~15 秒）
+  var tries=0;
+  (function tick(){
+    tries++;
+    api('/status').then(function(st){
+      S.status=st;
+      if(st.daemon && !st.daemon.running){
+        return api('/log?n=200').then(function(l){ S.rehearsal.log=l.log||''; finishRehearsal(); });
+      }
+      if(tries<60) setTimeout(tick,1000);
+      else { S.rehearsal.active=false; S.rehearsal.finished=true; S.rehearsal.exit=null; render(); }
+    }).catch(function(){ if(tries<60) setTimeout(tick,1500); });
+  })();
+}
+function finishRehearsal(){
+  if(!S.rehearsal.active && S.rehearsal.finished) return;
+  api('/log?n=200').then(function(l){ S.rehearsal.log=l.log||''; }).catch(function(){}).then(function(){
+    S.rehearsal.active=false; S.rehearsal.finished=true;
+    S.rehearsal.exit = S.status && S.status.daemon ? S.status.daemon.lastExit : null;
+    S.rehearsal.shotOk=true;
+    refreshAll().then(function(){ updateHeader(); render(); });
+  });
+}
+function loadShot(name, imgEl){
+  var url=S.base+'/shot?name='+encodeURIComponent(name);
+  fetch(url,{headers:{'X-Token':S.token}}).then(function(r){ if(!r.ok){ S.rehearsal.shotOk=false; imgEl.classList.add('hidden'); return; } return r.blob(); }).then(function(b){
+    if(!b) return; if(imgEl._u) URL.revokeObjectURL(imgEl._u);
+    imgEl._u=URL.createObjectURL(b); imgEl.src=imgEl._u; imgEl.classList.remove('hidden');
+  }).catch(function(){});
+}
+function confirmModal(title, bodyHtml, okText, cb){
+  $('cfTitle').textContent=title; $('cfBody').innerHTML=bodyHtml; $('cfOk').textContent=okText||'确认';
+  S.confirmCb=cb; $('confirm').classList.remove('hidden');
+}
+function closeConfirm(){ $('confirm').classList.add('hidden'); S.confirmCb=null; }
+
+function bindDash(){
+  on('btnStart','click',function(){
+    confirmModal('确认开始发送',
+      '<p>将按正常人工操作节奏，在发送机企业微信界面里把素材群的最新一组文案与素材，逐条转发给名单里的客户群。</p>'
+      +'<div class="kv"><b>素材群</b><span>'+esc((S.config&&S.config.sourceChat)||'未设置')+'</span>'
+      +'<b>待发客户群</b><span>'+((S.status.progress&&S.status.progress.pending)||0)+' 个</span>'
+      +'<b>每轮群数</b><span>'+esc((S.config&&S.config.perRound)||9)+' 个</span></div>'
+      +'<p>开始后请保持发送机企业微信窗口打开、不要操作鼠标键盘。过程中可随时点「停止」，停止时不会发送半截内容。</p>',
+      '确认开始', function(){
+        closeConfirm();
+        api('/start',{yes:true}).then(function(){ toast('任务已开始'); softResetRender(); }).catch(function(e){ toast(e.message,false); });
+      });
+  });
+  on('btnDry','click',function(){
+    api('/start',{dry:true,yes:true}).then(function(){ toast('预演已生成，请稍候查看日志'); setTimeout(refreshAll,1800); }).catch(function(e){ toast(e.message,false); });
+  });
+  on('btnToastDry','click',function(){
+    confirmModal('演练一轮（不发送）','<p>会把素材群圈选 → 逐条转发弹窗 → 取消 的完整流程走一遍，<b>不会真的发出消息</b>。完成后可在「新手引导」查看截图，或到「运行日志」查看明细。</p>','开始演练',function(){
+      closeConfirm(); S.tab='home'; S.previewDone=true; localStorage.setItem('kq_preview_done','1'); startRehearsal();
+    });
+  });
+  on('btnStop','click',function(){
+    api('/stop',{}).then(function(j){ toast(j.note||'已发送停止请求'); }).catch(function(e){ toast(e.message,false); });
+  });
+  var at=$('atTime'); if(at) at.addEventListener('input',function(){ S.atTime=at.value; });
+  on('btnSched','click',function(){
+    var v=($('atTime')&&$('atTime').value)||''; if(!v){ toast('请选择定时时间',false); return; }
+    confirmModal('确认定时发送','<p>将在 <b>'+esc(v)+'</b> 自动开始发送（若该时刻已过则顺延到明天）。等待期间可以随时点「停止」取消定时。</p>','确认定时',function(){
+      closeConfirm();
+      api('/start',{at:v,yes:true}).then(function(){ toast('已设定 '+v+' 自动开始'); softResetRender(); }).catch(function(e){ toast(e.message,false); });
+    });
+  });
+  on('btnResetRisk','click',function(){
+    confirmModal('恢复发送','<p>仅在你已人工确认企业微信界面无异常提示、账号状态正常时点击。恢复后将以正常模式继续发送。</p>','已核实，恢复',function(){
+      closeConfirm();
+      api('/risk_reset',{}).then(function(){ toast('已恢复为正常模式'); refreshAll(); }).catch(function(e){ toast(e.message,false); });
+    });
+  });
+  Array.prototype.forEach.call(document.querySelectorAll('[data-goto]'),function(b){ b.onclick=function(){ S.tab=b.getAttribute('data-goto'); render(); }; });
+}
+function softResetRender(){ setTimeout(function(){ refreshAll().then(function(){ render(); }); }, 900); }
+
+function bindGroups(){
+  var ta=$('groupsTa');
+  on('btnGroupsSave','click',function(){
+    api('/groups',{text:ta.value}).then(function(j){ toast('已保存 '+j.count+' 个群'); return refreshAll(); }).then(function(){ S.lastSig=''; render(); }).catch(function(e){ toast(e.message,false); });
+  });
+  on('groupsFile','change',function(ev){
+    var f=ev.target.files && ev.target.files[0]; if(!f) return;
+    var r=new FileReader(); r.onload=function(){ ta.value=String(r.result||''); toast('文件已读入，点「保存群名单」生效'); }; r.readAsText(f,'utf-8');
+  });
+  on('btnResetProgress','click',function(){
+    confirmModal('清空发送进度','<p>将清空已发送记录，名单里所有群会重新变为「待发」。群名单与参数设置不受影响。</p><p>如果只是想换一期新内容发送，也可以直接改素材群的内容；清空进度会让尚未发完的群也重新从头开始。</p>','确认清空',function(){
+      closeConfirm();
+      api('/reset_progress',{}).then(function(j){ toast(j.note||'已清空'); return refreshAll(); }).then(function(){ S.lastSig=''; render(); }).catch(function(e){ toast(e.message,false); });
+    });
+  });
+}
+
+function bindSettings(){
+  function updAvgHint(){
+    var v=parseFloat($('sAvg').value||'2.25'); var total=(S.groups&&S.groups.count)||0;
+    $('sAvgHint').textContent = total>0 ? ('按当前名单 '+total+' 个群估算，约 '+ (total*v/60).toFixed(1) +' 分钟发送完成（另加每轮固定间隔）。') : '按平均每群耗时设置，每个操作间隔会随机波动。';
+  }
+  if($('sAvg')){ $('sAvg').addEventListener('input',updAvgHint); updAvgHint(); }
+  on('btnSettingsReload','click',function(){ refreshAll().then(function(){ render(); }); });
+  on('btnSettingsSave','click',function(){
+    var kws=$('sRiskKw').value.split(/[\n,，]+/).map(function(s){return s.trim();}).filter(Boolean);
+    var body={
+      sourceChat:$('sSource').value.trim(),
+      perRound:parseInt($('sPerRound').value,10)||9,
+      avgPerGroupSec:parseFloat($('sAvg').value)||2.25,
+      pickCount:parseInt($('sPick').value,10)||2,
+      jitterMin:parseFloat($('sJMin').value)||0.68,
+      jitterMax:parseFloat($('sJMax').value)||1.38,
+      updateManifestUrl:$('sUpUrl').value.trim(),
+      updateCheckHours:parseFloat($('sUpHours').value)||6,
+      statsEnabled:$('sStatsOn').checked,
+      statsEndpoint:$('sStatsUrl').value.trim(),
+      statsIntervalHours:parseFloat($('sStatsHours').value)||12,
+      risk:{ enabled:$('sRiskOn').checked,
+        imageQuotaPerHour:parseInt($('sRiskQuota').value,10)||0,
+        maxConsecutiveFailures:parseInt($('sRiskMaxFail').value,10)||2,
+        signalPauseMs:(parseInt($('sRiskPause').value,10)||0)*1000,
+        recoverAfterHours:parseFloat($('sRiskRecover').value)||6,
+        keywords:kws }
+    };
+    api('/config', body).then(function(j){ S.config=j.config; toast('设置已保存'); return refreshAll(); }).then(function(){ render(); }).catch(function(e){ toast(e.message,false); });
+  });
+}
+
+function bindLogs(){
+  on('btnLogRefresh','click',function(){ api('/log?n=200').then(function(l){ S.log=l.log||''; $('fullLog').textContent=tail(S.log,200)||'（暂无日志）'; toast('已刷新'); }).catch(function(e){ toast(e.message,false); }); });
+  on('btnLogCopy','click',function(){
+    var t=tail(S.log,200);
+    if(navigator.clipboard && navigator.clipboard.writeText){ navigator.clipboard.writeText(t).then(function(){ toast('日志已复制'); }); }
+  });
+}
+
+function bindDeploy(){
+  on('btnCopyOne','click',function(){
+    var t=$('oneLiner').textContent;
+    if(navigator.clipboard && navigator.clipboard.writeText){ navigator.clipboard.writeText(t).then(function(){ toast('一句话引导词已复制'); },function(){ toast('复制失败，请手动选择文本',false); }); }
+  });
+  on('btnCopyAgent','click',function(){
+    var t=$('agentText').textContent;
+    if(navigator.clipboard && navigator.clipboard.writeText){ navigator.clipboard.writeText(t).then(function(){ toast('部署说明已复制，可发给 Agent'); },function(){ toast('复制失败，请手动选择文本复制',false); }); }
+  });
+}
+
+// ---------- 事件 ----------
+on('cBtn','click',tryConnect);
+on('wLocalBtn','click',function(){ startLocalLogin(false); });
+on('chkUpdate','click',function(){
+  api('/update_check',{}).then(function(j){
+    if(S.status) S.status.update=j.update;
+    renderNotices();
+    if(j.update && j.update.available) toast('发现新版本 v'+j.update.latest); else toast(j.update&&j.update.error ? j.update.error : '当前已是最新版本');
+    return refreshAll();
+  }).catch(function(e){ toast(e.message,false); });
+});
+on('cClose','click',function(){ $('connect').classList.add('hidden'); });
+on('cToken','keydown',function(e){ if(e.key==='Enter') tryConnect(); });
+on('relink','click',function(){ $('cToken').value=S.token||''; showConnect(''); });
+$('cfCancel').onclick=closeConfirm;
+$('cfOk').onclick=function(){ if(S.confirmCb) S.confirmCb(); };
+$('confirm').addEventListener('click',function(e){ if(e.target===this) closeConfirm(); });
+
+// ---------- 启动 ----------
+S.base = S.base || defaultBase();
+var httpPage = (location.protocol==='http:' || location.protocol==='https:');
+function bootEnter(){
+  refreshAll().then(function(){ S.tab=(S.previewDone && S.rehearsalDone)?'dash':'home'; render(); }).catch(function(){ tryLocalOrWelcome(); });
+}
+function tryLocalOrWelcome(){
+  if(httpPage){ doLocalLogin(true).then(function(){ toast('已通过本机免密进入'); }).catch(function(){ showConnect(''); }); }
+  else showConnect('');
+}
+if(S.token && localStorage.getItem('kq_connected')==='1'){
+  refreshAll().then(function(){ S.tab=(S.previewDone && S.rehearsalDone)?'dash':'home'; render(); }).catch(function(){ tryLocalOrWelcome(); });
+} else {
+  tryLocalOrWelcome();
+}
+S.timer=setInterval(poll, 2500);
+
+})();
+</script>
+</body>
+</html>

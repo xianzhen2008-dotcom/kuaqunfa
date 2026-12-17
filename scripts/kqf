@@ -1,0 +1,148 @@
+#!/bin/bash
+# 快群发 · 终端命令 kqf（安装后可在任意目录使用）
+set -u
+SOURCE="${BASH_SOURCE[0]}"
+while [ -h "$SOURCE" ]; do D="$(cd -P "$(dirname "$SOURCE")" >/dev/null 2>&1 && pwd)"; SOURCE="$(readlink "$SOURCE")"; case "$SOURCE" in /*) ;; *) SOURCE="$D/$SOURCE";; esac; done
+ROOT="$(cd -P "$(dirname "$SOURCE")/.." >/dev/null 2>&1 && pwd)"
+BIN="$ROOT/bin/wcbot"; CFG="$ROOT/config.json"; DATA="$ROOT/data"; LABEL="com.wcbot.daemon"; UID_NUM="$(id -u)"
+PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
+C_B=$'\033[1m'; C_D=$'\033[2m'; C_G=$'\033[32m'; C_Y=$'\033[33m'; C_R=$'\033[31m'; C_N=$'\033[0m'
+
+cfg() { python3 - "$CFG" "$1" 2>/dev/null <<'PY'
+import json, sys
+try:
+    d = json.load(open(sys.argv[1], encoding="utf-8"))
+except Exception:
+    print(""); raise SystemExit
+k = sys.argv[2].split(".")
+v = d
+for x in k:
+    if isinstance(v, dict): v = v.get(x)
+    else: v = None
+print("" if v is None else v)
+PY
+}
+web_url() {
+  local port bind ip ts lan
+  port="$(cfg daemon.port)"; port="${port:-18890}"
+  bind="$(cfg daemon.bind)"
+  if [ -z "$bind" ] || [ "$bind" = "auto" ]; then
+    ts="$(command -v tailscale >/dev/null 2>&1 && tailscale ip -4 2>/dev/null | head -1 || true)"
+    lan="$(ipconfig getifaddr en0 2>/dev/null || ipconfig getifaddr en1 2>/dev/null || true)"
+    ip="${ts:-${lan:-127.0.0.1}}"
+  else
+    ip="$bind"
+  fi
+  echo "http://${ip}:${port}/"
+}
+token() { cfg daemon.token; }
+alive() { curl -s --max-time 1 "$(web_url)health" 2>/dev/null | grep -q '"service":"kuaqunfa"'; }
+api() { curl -s --max-time 4 -H "X-Token: $(token)" "$(web_url)${1}"; }
+
+cmd_start() {
+  if alive; then echo "✓ 服务已在运行：$(web_url)"; return 0; fi
+  if [ ! -f "$PLIST" ]; then echo "✗ 尚未安装后台服务：请先执行 bash scripts/install.sh"; return 1; fi
+  launchctl kickstart -k "gui/${UID_NUM}/${LABEL}" 2>/dev/null || launchctl bootstrap "gui/${UID_NUM}" "$PLIST" 2>/dev/null || true
+  local i
+  for i in 1 2 3 4 5 6; do sleep 0.5; if alive; then echo "✓ 已启动：$(web_url)"; return 0; fi; done
+  echo "✗ 启动未成功，查看日志：kqf logs  或  ${ROOT}/data/logs/daemon.err.log"; return 1
+}
+cmd_stop() {
+  launchctl bootout "gui/${UID_NUM}/${LABEL}" 2>/dev/null || true
+  echo "✓ 已停止后台服务（kqf start 可再次启动）"
+}
+cmd_restart() { cmd_stop; sleep 0.6; cmd_start; }
+
+cmd_web() {
+  local url; url="$(web_url)"
+  if [ "${1:-}" = "--print" ]; then echo "$url"; return 0; fi
+  if ! alive; then echo "后台服务未响应，尝试启动…"; cmd_start >/dev/null 2>&1 || true; sleep 0.5; fi
+  if alive; then echo "打开 Web 控制台：${C_B}${url}${C_N}  （本机浏览器会自动免密进入）"; open "$url"
+  else echo "${C_R}✗ 服务未运行${C_N}：请先执行 ${C_B}kqf start${C_N} 或 bash scripts/install.sh"; echo "  地址：${url}"; return 1; fi
+}
+
+cmd_status() {
+  if ! alive; then
+    echo "${C_Y}● 后台服务未运行${C_N}（kqf start 启动，或运行 bash scripts/install.sh 完成安装）"
+    echo "  Web 地址：$(web_url)"
+    return 1
+  fi
+  api status | python3 -c '
+import json, sys
+try: d = json.load(sys.stdin)
+except Exception: print("✗ 无法解析状态"); sys.exit(1)
+dm = d.get("daemon", {}); pg = d.get("progress", {}); rk = d.get("risk", {}) or {}; pm = d.get("perm", {}) or {}; cf = d.get("config", {}) or {}
+print("\033[1m快群发 v%s\033[0m  ·  发送机：%s" % (d.get("version","?"), d.get("host","?")))
+print("服务：\033[32m运行中\033[0m  任务：%s" % (("\033[36m运行中 pid %s\033[0m" % dm.get("pid")) if dm.get("running") else "空闲"))
+print("授权：辅助功能 %s  屏幕录制 %s  企业微信 %s" % tuple(("✓" if pm.get(k) else "✗") for k in ("ax","screen","wecom")))
+print("进度：已发 %s / %s 个群，剩余 %s" % (pg.get("done",0), pg.get("total",0), pg.get("pending",0)))
+lv = rk.get("level","normal")
+print("保护：%s  近1小时带素材 %s 群" % ({"normal":"正常","degraded":"仅文字保护模式","halt":"已暂停待处理"}.get(lv, lv), rk.get("imageLastHour",0)))
+print("配置：素材群「%s」 每轮 %s 群  平均 %s 秒/群" % (cf.get("sourceChat") or "未设置", cf.get("perRound",9), cf.get("avgPerGroupSec",2.25)))
+'
+  echo "Web 地址：$(web_url)   （kqf web 打开）"
+  echo "访问令牌：kqf token 查看"
+}
+cmd_token() { local t; t="$(token)"; if [ -z "$t" ]; then echo "✗ config.json 里没有 daemon.token，请先运行 bash scripts/install.sh"; return 1; fi; echo "$t"; }
+cmd_logs() {
+  local n="${1:-40}"
+  if alive; then api "log?n=${n}" | python3 -c 'import json,sys
+try: print(json.load(sys.stdin).get("log","") or "（暂无日志）")
+except Exception: print("（暂无日志）")'; return; fi
+  local f; f="$(ls -t "${ROOT}"/data/logs/task-*.log 2>/dev/null | head -1)"
+  if [ -n "$f" ]; then tail -n "$n" "$f"; else echo "（暂无日志文件）"; fi
+}
+cmd_check() { "${BIN}" check; }
+cmd_update() {
+  if git -C "${ROOT}" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+    echo "拉取最新代码…"; git -C "${ROOT}" pull --ff-only || { echo "✗ git pull 失败（可能有本地改动）"; return 1; }
+  else echo "（当前不是 git 仓库，跳过拉取，仅重新编译）"; fi
+  echo "重新编译…"; swiftc -O "${ROOT}/main.swift" -o "${BIN}" || { echo "✗ 编译失败"; return 1; }
+  if [ -f "$PLIST" ]; then launchctl kickstart -k "gui/${UID_NUM}/${LABEL}" 2>/dev/null || true; sleep 1; fi
+  echo "✓ 更新完成，当前版本：$(curl -s --max-time 2 "$(web_url)health" | python3 -c 'import json,sys
+try: print(json.load(sys.stdin).get("version","?"))
+except Exception: print("?")')"
+}
+cmd_uninstall() { bash "${ROOT}/scripts/uninstall.sh"; }
+
+usage() {
+  cat <<'GUIDE'
+快群发 · kqf 终端命令
+
+常用
+  kqf            进入交互式菜单（配置素材群/群名单/预演/开始/定时/日志/部署）
+  kqf web        打开 Web 控制台（本机浏览器自动免密进入；加 --print 只打印地址）
+  kqf status     查看运行状态：任务、进度、授权、发送保护、Web 地址
+  kqf start      启动后台服务      kqf stop    停止后台服务      kqf restart  重启
+  kqf token      查看访问令牌（另一台电脑远程连接 Web 控制台时填它）
+  kqf logs [n]   查看最近任务日志（默认 40 行）
+
+维护
+  kqf check      检查环境与系统授权（辅助功能 / 屏幕录制 / 企业微信）
+  kqf update     拉取最新代码、重新编译并重启服务
+  kqf uninstall  卸载后台常驻服务（保留配置、群名单与进度）
+  kqf help       显示本帮助
+
+第一次使用
+  1. 安装： bash scripts/install.sh   （编译、生成令牌、引导系统授权、安装后台服务并注册 kqf 命令）
+  2. 打开： kqf web                    （或浏览器访问 http://发送机IP:18890/ 自动免密进入）
+  3. 按页面「新手引导」6 步：环境自检 → 素材群 → 群名单 → 预演 → 演练一轮 → 控制台开始/定时
+  4. 另一台电脑远程：浏览器打开 Web 地址选「远程连接」，令牌用 kqf token 查看
+GUIDE
+}
+
+case "${1:-menu}" in
+  ""|menu) exec "${ROOT}/menu.sh" ;;
+  web) shift; cmd_web "${1:-}" ;;
+  start) cmd_start ;;
+  stop) cmd_stop ;;
+  restart) cmd_restart ;;
+  status) cmd_status ;;
+  token) cmd_token ;;
+  logs|log) shift; cmd_logs "${1:-40}" ;;
+  check) cmd_check ;;
+  update) cmd_update ;;
+  uninstall) cmd_uninstall ;;
+  help|-h|--help) usage ;;
+  *) echo "未知命令：$1"; echo; usage; exit 1 ;;
+esac

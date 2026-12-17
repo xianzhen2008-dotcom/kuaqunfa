@@ -1,0 +1,129 @@
+{
+  "wecomBundleId": "com.tencent.WeWorkMac",
+  "layout": {
+    "searchBox": [
+      0.25,
+      0.043
+    ],
+    "firstResult": [
+      0.27,
+      0.105
+    ],
+    "inputBox": [
+      0.66,
+      0.85
+    ],
+    "headerRect": [
+      0.42,
+      0.0,
+      0.36,
+      0.09
+    ],
+    "chatRect": [
+      0.42,
+      0.08,
+      0.38,
+      0.66
+    ]
+  },
+  "pace": {
+    "afterActivateMs": 350,
+    "searchWaitMs": 550,
+    "openWaitMs": 800,
+    "afterPasteMs": 280,
+    "afterSendMs": 450,
+    "betweenGroupsMs": [
+      3000,
+      6000
+    ],
+    "maxIdleWaitMs": 15000,
+    "avgPerGroupSec": 2.25,
+    "jitterMin": 0.68,
+    "jitterMax": 1.38
+  },
+  "verify": {
+    "enabled": true,
+    "minScore": 0.8,
+    "minDiffRatio": 0.002,
+    "lcsRatio": 0.55
+  },
+  "forward": {
+    "enabled": false,
+    "sourceChat": "素材源会话名",
+    "messagePoint": [
+      0.6,
+      0.3
+    ],
+    "menuForwardPoint": [
+      0.63,
+      0.33
+    ],
+    "dialogSearchBox": [
+      0.5,
+      0.22
+    ],
+    "dialogFirstResult": [
+      0.5,
+      0.32
+    ],
+    "dialogConfirm": [
+      0.7,
+      0.8
+    ]
+  },
+  "multi": {
+    "sourceChat": "",
+    "pickCount": 2,
+    "perRound": 9,
+    "confirmEachRound": false,
+    "checkboxX": 0.447,
+    "dialogSearchWaitMs": 300,
+    "dialogWaitMs": 4000,
+    "betweenRoundsMs": [
+      2000,
+      4500
+    ]
+  },
+  "risk": {
+    "enabled": true,
+    "imageQuotaPerHour": 0,
+    "maxConsecutiveFailures": 2,
+    "signalPauseMs": 180000,
+    "recoverAfterHours": 6,
+    "keywords": [
+      "操作过于频繁",
+      "操作频繁",
+      "发送过于频繁",
+      "请稍后再试",
+      "发送失败",
+      "已被限制",
+      "限制使用",
+      "账号异常",
+      "账号存在异常",
+      "安全验证",
+      "身份验证",
+      "重新登录",
+      "重新登陆",
+      "暂时无法发送",
+      "已被禁言",
+      "封禁",
+      "冻结",
+      "被投诉",
+      "消息被拦截"
+    ]
+  },
+  "daemon": {
+    "port": 18890,
+    "bind": "auto",
+    "token": ""
+  },
+  "update": {
+    "manifestUrl": "",
+    "checkHours": 6
+  },
+  "stats": {
+    "enabled": true,
+    "endpoint": "",
+    "intervalHours": 12
+  }
+}

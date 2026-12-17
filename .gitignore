@@ -1,0 +1,15 @@
+# 个人配置与运行数据（含 token / 客户群名 / 发送记录，绝不能提交）
+config.json
+groups.txt
+message.json
+data/
+*.log
+.DS_Store
+# 本地编译产物（他人 clone 后由 scripts/install.sh 重新编译）
+bin/wcbot
+# 旧方案文档若不想公开可去掉下一行
+# ../*.html
+
+# Python 缓存
+__pycache__/
+*.pyc

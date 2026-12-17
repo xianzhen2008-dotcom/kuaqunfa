@@ -1,0 +1,11 @@
+{
+  "version": "1.3.0",
+  "notes": "- 新增：xxx\n- 修复：yyy",
+  "url": "https://github.com/your-name/kuaqunfa/releases/latest",
+  "minVersion": "1.0.0",
+  "announcement": {
+    "id": "2026-12-18-01",
+    "text": "今晚 22:00 起推送服务升级，预计 5 分钟内恢复，无需手动操作。",
+    "level": "info"
+  }
+}
