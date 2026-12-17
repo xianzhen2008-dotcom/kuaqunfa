@@ -498,7 +498,7 @@ func diffRatio(_ p1: String, _ p2: String, region: [Double]) -> Double {
             let i = (by * w + x) * 4
             let d = abs(Int(b1[i]) - Int(b2[i])) + abs(Int(b1[i + 1]) - Int(b2[i + 1])) + abs(Int(b1[i + 2]) - Int(b2[i + 2]))
             total += 1
-            if d > 45 { changed += 1 }
+            if d > 28 { changed += 1 }
         }
     }
     return total > 0 ? Double(changed) / Double(total) : 0
@@ -1195,18 +1195,24 @@ func detectCheckboxes(_ path: String, cxNorm: Double) -> [CheckBox] {
     let band = max(6, Int(Double(W) * 0.0115))
     let step = max(1, W / 1060)
     let y0 = Int(Double(H) * 0.10), y1 = Int(Double(H) * 0.82)
-    var blueRows: [Int] = [], grayRows: [Int] = []
+    var blueRows: [Int] = [], edgeRows: [Int] = []
+    let refOff = band + max(8, step * 6)
     for y in y0..<y1 {
-        var blue = 0, gray = 0
+        // 该行左右两侧的页面底色参考（亮/暗主题均适用）
+        let (r1, g1, b1) = px(max(0, cx - refOff), y)
+        let (r2, g2, b2) = px(min(W - 1, cx + refOff), y)
+        let br = (r1 + r2) / 2, bgc = (g1 + g2) / 2, bbc = (b1 + b2) / 2
+        var blue = 0, edge = 0
         var x = cx - band
         while x <= cx + band {
             let (r, g, b) = px(x, y)
-            if b > 180 && b - r > 50 { blue += 1 }
-            else if r > 140 && r < 225 && abs(r - g) < 18 && abs(g - b) < 18 { gray += 1 }
+            let dist = abs(r - br) + abs(g - bgc) + abs(b - bbc)
+            if b >= 140 && b - r > 35 && dist > 30 { blue += 1 }   // 蓝色实心方块=已勾（亮/暗主题蓝都覆盖）
+            if dist > 34 { edge += 1 }                              // 与页面底色不同的边缘像素=未勾选框边框
             x += step
         }
         if blue >= 6 { blueRows.append(y) }
-        if gray >= 6 { grayRows.append(y) }
+        if edge >= 6 { edgeRows.append(y) }
     }
     func runs(_ rows: [Int]) -> [(Int, Int)] {
         var out: [(Int, Int)] = []; var cur: (Int, Int)? = nil
@@ -1222,7 +1228,7 @@ func detectCheckboxes(_ path: String, cxNorm: Double) -> [CheckBox] {
     for (a, b) in runs(blueRows) where (b - a + 1) >= minH && (b - a + 1) <= maxH {
         boxes.append(CheckBox(cy: Double(a + b) / 2.0 / Double(H), checked: true))
     }
-    let thin = runs(grayRows).filter { ($0.1 - $0.0 + 1) <= max(3, step * 4) }
+    let thin = runs(edgeRows).filter { ($0.1 - $0.0 + 1) <= max(3, step * 4) }
     let minGap = Double(H) * 0.013, maxGap = Double(H) * 0.028
     var used = Set<Int>()
     for i in 0..<thin.count {
@@ -1299,6 +1305,22 @@ func isBubbleTextLine(_ cg: CGImage, _ chatRect: [Double], _ it: OCRItem) -> Boo
     let ay0 = Int((ry + it.y * rh) * Double(H))
     let ay1 = Int((ry + (it.y + it.h) * rh) * Double(H))
     if ax1 - ax0 < 4 || ay1 - ay0 < 4 { return false }
+    // 统计聊天区左侧留白带（0.012~0.06 宽）的众数颜色作为页面底色：亮色主题=白/浅灰，暗色主题=深灰黑
+    // 用众数而非固定点，避免个别水印/左侧消息卡片干扰
+    var bgHist: [Int: Int] = [:]
+    for fy in stride(from: 0.06, through: 0.80, by: 0.02) {
+        for fx in [0.012, 0.028, 0.045, 0.060] {
+            let sx = Int((rx + fx * rw) * Double(W)), sy = Int((ry + fy * rh) * Double(H))
+            if sx >= 0 && sx < W && sy >= 0 && sy < H {
+                let i = (sy * W + sx) * 4
+                let k = ((Int(buf[i]) >> 4) << 8) | ((Int(buf[i + 1]) >> 4) << 4) | (Int(buf[i + 2]) >> 4)
+                bgHist[k, default: 0] += 1
+            }
+        }
+    }
+    guard let bgEntry = bgHist.max(by: { $0.value < $1.value }) else { return false }
+    let bgKey = bgEntry.key
+    let medR = ((bgKey >> 8) & 0xF) * 16 + 8, medG = ((bgKey >> 4) & 0xF) * 16 + 8, medB = (bgKey & 0xF) * 16 + 8
     let pad = max(6, Int(Double(ay1 - ay0) * 0.6))
     let outx = max(10, Int(Double(ax1 - ax0) * 0.15))
     let stepX = max(1, (ax1 - ax0) / 60)
@@ -1319,13 +1341,14 @@ func isBubbleTextLine(_ cg: CGImage, _ chatRect: [Double], _ it: OCRItem) -> Boo
     guard total > 0 else { return false }
     var bestN = 0, bestKey = 0
     for (k, n) in buckets where n > bestN { bestN = n; bestKey = k }
-    guard Double(bestN) / Double(total) >= 0.62 else { return false }
+    let ratio = Double(bestN) / Double(total)
+    guard ratio >= 0.55 else { return false }
     let rr = ((bestKey >> 8) & 0xF) * 16 + 8
     let gg = ((bestKey >> 4) & 0xF) * 16 + 8
     let bb = (bestKey & 0xF) * 16 + 8
-    let nearWhite = min(rr, min(gg, bb)) >= 236
-    let saturated = (max(rr, max(gg, bb)) - min(rr, min(gg, bb))) >= 12
-    return !nearWhite || saturated
+    // 与页面底色明显不同才算气泡：亮色主题=蓝底 vs 白底；暗色主题=深蓝/深灰气泡 vs 深色页面
+    let dist = abs(rr - medR) + abs(gg - medG) + abs(bb - medB)
+    return dist > 20
 }
 
 /// 圈选素材包：右键最底部气泡 -> 多选 -> 自动勾选到 pickCount 条
@@ -1792,7 +1815,7 @@ func cmdMulti(_ st: Settings, groupsPath: String, dataDir: String, dry: Bool, ye
 
 
 // ============================== 版本 · 绑定解析 · 鉴权防护 ==============================
-let KQ_VERSION = "1.2.0"
+let KQ_VERSION = "1.2.1"
 
 var gBoundIP = ""
 var gUpdateInfo: [String: Any]? = nil
