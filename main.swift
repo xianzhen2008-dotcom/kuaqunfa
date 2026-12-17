@@ -1197,6 +1197,8 @@ func detectCheckboxes(_ path: String, cxNorm: Double) -> [CheckBox] {
     let y0 = Int(Double(H) * 0.10), y1 = Int(Double(H) * 0.82)
     var blueRows: [Int] = [], edgeRows: [Int] = []
     let refOff = band + max(8, step * 6)
+    let samplesPerRow = max(1, (2 * band) / step + 1)
+    let edgeReq = max(6, samplesPerRow / 2)
     for y in y0..<y1 {
         // 该行左右两侧的页面底色参考（亮/暗主题均适用）
         let (r1, g1, b1) = px(max(0, cx - refOff), y)
@@ -1212,7 +1214,7 @@ func detectCheckboxes(_ path: String, cxNorm: Double) -> [CheckBox] {
             x += step
         }
         if blue >= 6 { blueRows.append(y) }
-        if edge >= 6 { edgeRows.append(y) }
+        if edge >= edgeReq { edgeRows.append(y) }
     }
     func runs(_ rows: [Int]) -> [(Int, Int)] {
         var out: [(Int, Int)] = []; var cur: (Int, Int)? = nil
@@ -1228,7 +1230,7 @@ func detectCheckboxes(_ path: String, cxNorm: Double) -> [CheckBox] {
     for (a, b) in runs(blueRows) where (b - a + 1) >= minH && (b - a + 1) <= maxH {
         boxes.append(CheckBox(cy: Double(a + b) / 2.0 / Double(H), checked: true))
     }
-    let thin = runs(edgeRows).filter { ($0.1 - $0.0 + 1) <= max(3, step * 4) }
+    let thin = runs(edgeRows).filter { ($0.1 - $0.0 + 1) <= max(2, step) } // 真实未勾选框的上下边框很薄（2x 下 2px），过滤「选择到这里」等较粗 UI 边缘
     let minGap = Double(H) * 0.013, maxGap = Double(H) * 0.028
     var used = Set<Int>()
     for i in 0..<thin.count {
@@ -1368,7 +1370,8 @@ func selectMessagePackage(_ c: Ctx, tag: String, pickCount: Int) -> (ok: Bool, n
         let winCx = r[0] + it.cx * r[2]
         let winCy = r[1] + it.cy * r[3]
         let n = normalizeAll(it.text)
-        guard winCx > 0.62 && winCy > 0.10 && winCy < 0.84 && n.count >= 2 && it.conf >= 0.20 else { continue }
+        // 不限发送人：本人（右侧蓝/浅灰气泡）与第三人（左侧灰气泡/卡片）都算候选；只排除页面纯文本（水印/时间/昵称）
+        guard winCx > 0.44 && winCx < 0.90 && winCy > 0.10 && winCy < 0.84 && n.count >= 2 && it.conf >= 0.20 else { continue }
         if isTimeLikeText(it.text) { continue }
         if isBubbleTextLine(cg, r, it) {
             if bubblePick == nil || winCy > bubblePick!.1 { bubblePick = (it, winCy) }
@@ -1381,7 +1384,7 @@ func selectMessagePackage(_ c: Ctx, tag: String, pickCount: Int) -> (ok: Bool, n
     }
     let a = chosen.0
     let anchorY = chosen.1
-    let anchorKind = bubblePick != nil ? "文字气泡(纯色底)" : "兜底(最底部文字,非纯色底)"
+    let anchorKind = bubblePick != nil ? "文字气泡(纯色底,不限发送人)" : "兜底(最底部文字,非纯色底)"
     if bubblePick == nil { log("  · ⚠ 未识别到纯色文字气泡，使用兜底定位（可能落在图片文字上）") }
     let anchorPt = [r[0] + a.cx * r[2], r[1] + a.cy * r[3]]
     log(String(format: "  · 定位%@：%@ @(%.2f, %.2f)", anchorKind, a.text, anchorPt[0], anchorPt[1]))
