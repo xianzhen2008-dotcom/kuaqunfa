@@ -177,6 +177,11 @@ cmd_update() {
   echo "✓ 更新完成，当前版本：$(curl --noproxy '*' -s --max-time 2 "$(web_url)health" | python3 -c 'import json,sys
 try: print(json.load(sys.stdin).get("version","?"))
 except Exception: print("?")')"
+  sleep 0.8
+  local code; code="$(perm_json)"
+  if [ "${code:0:1}" != "1" ] || [ "${code:1:1}" != "1" ]; then
+    echo "⚠ 重新编译后二进制签名变化，macOS 可能收回了系统授权（辅助功能/录屏）。请运行一次： kqf perm  重新勾选授权"
+  fi
 }
 cmd_uninstall() { bash "${ROOT}/scripts/uninstall.sh"; }
 
