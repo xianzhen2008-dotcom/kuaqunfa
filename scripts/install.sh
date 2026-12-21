@@ -81,6 +81,10 @@ if not dm.get("token"):
 dm["port"] = port
 if dm.get("bind") in (None, "", "0.0.0.0", "*", "::"):
     dm["bind"] = "auto"
+upd = d.setdefault("update", {})
+if not str(upd.get("manifestUrl") or "").strip():
+    upd["manifestUrl"] = "https://raw.githubusercontent.com/xianzhen2008-dotcom/kuaqunfa/main/update.json"
+upd.setdefault("checkHours", 6)
 json.dump(d, open(p, "w", encoding="utf-8"), ensure_ascii=False, indent=2)
 print(dm["token"])
 PY

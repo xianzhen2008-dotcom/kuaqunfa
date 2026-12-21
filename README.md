@@ -122,7 +122,9 @@ git clone https://github.com/xianzhen2008-dotcom/kuaqunfa.git && cd kuaqunfa && 
    `{"version":"1.3.0","notes":"更新说明","url":"详情链接","announcement":{"id":"2026-12-18-01","text":"公告内容","level":"info"}}`
 2. 发送机 `config.json → update.manifestUrl` 填该地址（Web「参数设置 → 更新与统计」可改），`update.checkHours` 默认 6 小时自动拉取；`POST /update_check`（侧栏「检查更新」/ `wcbot remote` 可触发）立即检查。
 3. 所有已安装的发送机拉取到更高版本后：**页面顶部出现常驻更新提示条**（「发现新版本 vX → 查看更新说明」，含更新命令）并在每次版本首次出现时**弹窗提示**；`announcement` 有内容时还会出现**常驻公告条**并一次性弹窗（按 id 去重）。`GET /status` 返回 `update` 字段，第三方 Agent 也可据此提醒。
-4. 一键「推送」= 修改并发布 `update.json`；已装用户最迟在下一个检查周期收到提示。更新方式：`git pull && bash scripts/install.sh`（不清除名单/进度/令牌）。
+4. 一键「推送」= 修改并发布仓库根目录的 `update.json`（本仓库默认源：`https://raw.githubusercontent.com/xianzhen2008-dotcom/kuaqunfa/main/update.json`，拉取失败自动回退 jsDelivr CDN `https://cdn.jsdelivr.net/gh/xianzhen2008-dotcom/kuaqunfa@main/update.json`）；已装用户最迟在下一个检查周期（默认 6 小时）收到页面常驻更新条、公告条与弹窗提示。更新方式：`kqf update`（等价 `git pull` + 重编译 + 重启，不清除名单/进度/令牌）。
+5. **v1.3.1 起**：程序内置上述默认更新源（`config.json` 的 `update.manifestUrl` 留空也会用默认源），`scripts/install.sh` 与 `config.example.json` 会自动写入。**v1.2.x 及更早的已安装机器**如果配置里 `update.manifestUrl` 为空，不会自动检查，需要一次性执行 `kqf update` 或重跑 `bash scripts/install.sh` 接入推送，之后所有版本更新均可自动收到提示。
+6. 发布新版本流程：改 `main.swift` 的 `KQ_VERSION` → 更新根目录 `update.json`（version/notes/announcement.id 必须变）→ `git push` 并打 tag / 发 Release（可选）。
 
 ## 安装与使用统计、监控（匿名）
 

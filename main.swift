@@ -91,7 +91,7 @@ struct Settings {
     var daemonBind = "auto"
     var daemonToken = ""
     // 版本更新检查 & 匿名使用统计
-    var updateManifestUrl = ""
+    var updateManifestUrl = "https://raw.githubusercontent.com/xianzhen2008-dotcom/kuaqunfa/main/update.json"
     var updateCheckHours = 6.0
     var statsEnabled = true
     var statsEndpoint = ""
@@ -154,7 +154,7 @@ struct Settings {
         if let v = dm["bind"] as? String, !v.isEmpty { daemonBind = v }
         if let v = dm["token"] as? String { daemonToken = v }
         let up = d("update")
-        if let v = up["manifestUrl"] as? String { updateManifestUrl = v }
+        if let v = up["manifestUrl"] as? String, !v.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { updateManifestUrl = v }
         if let v = up["checkHours"] as? NSNumber { updateCheckHours = v.doubleValue }
         let stt = d("stats")
         if let v = stt["enabled"] as? NSNumber { statsEnabled = v.boolValue }
@@ -2873,7 +2873,9 @@ func cmdMulti(_ st: Settings, groupsPath: String, dataDir: String, dry: Bool, ye
 
 
 // ============================== 版本 · 绑定解析 · 鉴权防护 ==============================
-let KQ_VERSION = "1.3.0"
+let KQ_VERSION = "1.3.1"
+let KQ_DEFAULT_UPDATE_URL = "https://raw.githubusercontent.com/xianzhen2008-dotcom/kuaqunfa/main/update.json"
+let KQ_FALLBACK_UPDATE_URL = "https://cdn.jsdelivr.net/gh/xianzhen2008-dotcom/kuaqunfa@main/update.json"
 
 var gBoundIP = ""
 var gUpdateInfo: [String: Any]? = nil
@@ -2898,26 +2900,31 @@ func cachedUpdateInfo(_ dataDir: String) -> [String: Any]? {
 /// 拉取更新清单（JSON）：{version, notes, url, announcement:{id,text,level}}，与当前版本比较
 func checkUpdateNow(_ st: Settings, dataDir: String) -> [String: Any] {
     var info: [String: Any] = ["available": false, "current": KQ_VERSION, "checkedAt": isoNow()]
-    let urlStr = st.updateManifestUrl.trimmingCharacters(in: .whitespacesAndNewlines)
-    if urlStr.isEmpty {
-        info["note"] = "未配置更新源（config.json → update.manifestUrl）"
-        gUpdateInfo = info
-        return info
+    let configured = st.updateManifestUrl.trimmingCharacters(in: .whitespacesAndNewlines)
+    let primary = configured.isEmpty ? KQ_DEFAULT_UPDATE_URL : configured
+    var urls = [primary]
+    // 默认源（GitHub raw）在部分网络环境不可达时，自动回退到 jsDelivr CDN
+    if primary == KQ_DEFAULT_UPDATE_URL { urls.append(KQ_FALLBACK_UPDATE_URL) }
+    var data: Data? = nil
+    var usedURL = primary
+    for sUrl in urls {
+        guard let url = URL(string: sUrl) else { continue }
+        let sem = DispatchSemaphore(value: 0)
+        var got: Data? = nil
+        var req = URLRequest(url: url)
+        req.timeoutInterval = 6
+        req.cachePolicy = .reloadIgnoringLocalAndRemoteCacheData
+        URLSession.shared.dataTask(with: req) { d, _, _ in got = d; sem.signal() }.resume()
+        _ = sem.wait(timeout: .now() + 8)
+        if let g = got, (try? JSONSerialization.jsonObject(with: g)) is [String: Any] { data = g; usedURL = sUrl; break }
     }
-    guard let url = URL(string: urlStr) else { info["error"] = "更新源地址不合法"; gUpdateInfo = info; return info }
-    let sem = DispatchSemaphore(value: 0)
-    var got: Data? = nil
-    var req = URLRequest(url: url)
-    req.timeoutInterval = 6
-    req.cachePolicy = .reloadIgnoringLocalAndRemoteCacheData
-    URLSession.shared.dataTask(with: req) { d, _, _ in got = d; sem.signal() }.resume()
-    _ = sem.wait(timeout: .now() + 8)
-    guard let data = got, let o = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+    guard let data = data, let o = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
         info["error"] = "获取更新清单失败（稍后自动重试）"
         if let old = cachedUpdateInfo(dataDir) { return old }
         gUpdateInfo = info
         return info
     }
+    info["source"] = usedURL
     let latest = (o["version"] as? String) ?? ""
     info["latest"] = latest
     info["notes"] = (o["notes"] as? String) ?? ""

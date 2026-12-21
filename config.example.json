@@ -118,7 +118,7 @@
     "token": ""
   },
   "update": {
-    "manifestUrl": "",
+    "manifestUrl": "https://raw.githubusercontent.com/xianzhen2008-dotcom/kuaqunfa/main/update.json",
     "checkHours": 6
   },
   "stats": {
