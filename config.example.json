@@ -76,7 +76,7 @@
     "pickCount": 2,
     "perRound": 9,
     "confirmEachRound": false,
-    "checkboxX": 0.447,
+    "checkboxX": 0.411,
     "dialogSearchWaitMs": 300,
     "dialogWaitMs": 4000,
     "betweenRoundsMs": [

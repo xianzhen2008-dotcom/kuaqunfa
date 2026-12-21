@@ -620,7 +620,7 @@ function viewDash(){
     +'<div class="progress"><i style="width:'+pct+'%"></i></div>'
     +'<div class="between" style="font-size:12.5px;color:var(--muted)"><span>已完成 '+pct+'% · 剩余 '+(pg.pending||0)+' 个群</span><span>预计剩余约 '+Math.max(0,remainingMin).toFixed(1)+' 分钟</span></div>'
     +'<div class="row" style="margin-top:18px">'
-    +'<button class="btn primary" id="btnStart"'+(running?' disabled':'')+'>'+ic('play')+'开始发送</button>'
+    +'<button class="btn primary" id="btnStart"'+(running?' disabled':'')+'>'+ic('play')+((pg.pending||0)>0?'开始发送':'开始新一轮推送')+'</button>'
     +'<button class="btn" id="btnDry"'+(running?' disabled':'')+'>'+ic('refresh')+'预演计划</button>'
     +'<button class="btn" id="btnToastDry"'+(running?' disabled':'')+'>演练一轮（不发送）</button>'
     +'<button class="btn danger" id="btnStop"'+(!running?' disabled':'')+'>'+ic('stop')+'停止</button></div>'
@@ -918,16 +918,31 @@ function closeConfirm(){ $('confirm').classList.add('hidden'); S.confirmCb=null;
 
 function bindDash(){
   on('btnStart','click',function(){
-    confirmModal('确认开始发送',
-      '<p>将按正常人工操作节奏，在发送机企业微信界面里把素材群的最新一组文案与素材，逐条转发给名单里的客户群。</p>'
-      +'<div class="kv"><b>素材群</b><span>'+esc((S.config&&S.config.sourceChat)||'未设置')+'</span>'
-      +'<b>待发客户群</b><span>'+((S.status.progress&&S.status.progress.pending)||0)+' 个</span>'
-      +'<b>每轮群数</b><span>'+esc((S.config&&S.config.perRound)||9)+' 个</span></div>'
-      +'<p>开始后请保持发送机企业微信窗口打开、不要操作鼠标键盘。过程中可随时点「停止」，停止时不会发送半截内容。</p>',
-      '确认开始', function(){
-        closeConfirm();
-        api('/start',{yes:true}).then(function(){ toast('任务已开始'); softResetRender(); }).catch(function(e){ toast(e.message,false); });
-      });
+    var pg=(S.status&&S.status.progress)||{}, pending=pg.pending||0, total=pg.total||0;
+    var src=esc((S.config&&S.config.sourceChat)||'未设置'), per=esc((S.config&&S.config.perRound)||9);
+    if(pending>0){
+      confirmModal('确认开始发送',
+        '<p>将按正常人工操作节奏，在发送机企业微信界面里把素材群的最新一组文案与素材，逐条转发给名单里的客户群。</p>'
+        +'<div class="kv"><b>素材群</b><span>'+src+'</span>'
+        +'<b>待发客户群</b><span>'+pending+' 个</span>'
+        +'<b>每轮群数</b><span>'+per+' 个</span></div>'
+        +'<p>开始后请保持发送机企业微信窗口打开、不要操作鼠标键盘。过程中可随时点「停止」，停止时不会发送半截内容。</p>',
+        '确认开始', function(){
+          closeConfirm();
+          api('/start',{yes:true}).then(function(){ toast('任务已开始'); softResetRender(); }).catch(function(e){ toast(e.message,false); });
+        });
+    } else {
+      confirmModal('确认开始新一轮推送',
+        '<p>名单里的 <b>'+total+'</b> 个有效群已全部发送完毕。</p>'
+        +'<div class="kv"><b>素材群</b><span>'+src+'</span>'
+        +'<b>新一轮待发</b><span>全部 '+total+' 个群</span>'
+        +'<b>每轮群数</b><span>'+per+' 个</span></div>'
+        +'<p>点击后将<b>清空发送进度</b>，按同样节奏把素材群里的最新文案与素材重新转发给全部有效群。若只是想先确认效果，请点「演练一轮（不发送）」。</p>',
+        '开始新一轮', function(){
+          closeConfirm();
+          api('/start',{yes:true, reset:true}).then(function(){ toast('新一轮任务已开始'); softResetRender(); }).catch(function(e){ toast(e.message,false); });
+        });
+    }
   });
   on('btnDry','click',function(){
     api('/start',{dry:true,yes:true}).then(function(){ toast('预演已生成，请稍候查看日志'); setTimeout(refreshAll,1800); }).catch(function(e){ toast(e.message,false); });

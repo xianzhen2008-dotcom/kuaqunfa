@@ -72,7 +72,7 @@ struct Settings {
     var multiPickCount = 2
     var multiPerRound = 9
     var multiConfirmEach = false
-    var multiCheckboxX = 0.447
+    var multiCheckboxX = 0.411
     var multiDialogSearchWaitMs = 850
     var multiDialogWaitMs = 4000
     var multiBetweenRoundsMs: [Int] = [2000, 4500]
@@ -210,6 +210,23 @@ func wecomWindow(pid: pid_t) -> WinInfo? {
         }
     }
     return best
+}
+
+/// 列出企业微信进程当前屏幕上所有窗口（可按层级筛选）。
+/// 注意：右键菜单是企业微信自己弹出的独立窗口（layer=0），不在主窗口截图里，必须单独按窗口 id 截。
+func wecomWindowsAll(pid: pid_t, layer: Int? = nil) -> [WinInfo] {
+    let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+    var out: [WinInfo] = []
+    for w in list {
+        guard (w[kCGWindowOwnerPID as String] as? Int32) == pid else { continue }
+        let l = (w[kCGWindowLayer as String] as? Int) ?? 0
+        if let want = layer, l != want { continue }
+        guard let b = w[kCGWindowBounds as String] as? [String: CGFloat],
+              let x = b["X"], let y = b["Y"], let ww = b["Width"], let hh = b["Height"] else { continue }
+        let id = (w[kCGWindowNumber as String] as? Int) ?? 0
+        out.append(WinInfo(id: id, pid: pid, rect: CGRect(x: x, y: y, width: ww, height: hh)))
+    }
+    return out
 }
 
 func resolveWin(_ st: Settings) -> WinInfo? {
@@ -452,6 +469,83 @@ func lcsLen(_ a: String, _ b: String) -> Int {
     return best
 }
 
+/// 在最底一屏文字里找一段目标文字并返回其精确位置（窗口归一化坐标）。
+/// Vision 常把相邻按钮识别成同一行（如「逐条转发 合并转发」），若直接取整行框中心会点在两个按钮之间；
+/// 这里用 VNRecognizedText.boundingBox(for:) 取目标词自己的子框，窗口尺寸变化导致按钮变宽/变窄时也能点准。
+func ocrFindSubItem(_ cg: CGImage, region: [Double]?, wanted: String) -> OCRItem? {
+    var img = cg
+    if let r = region, r.count == 4, r[2] > 0, r[3] > 0 {
+        let W = CGFloat(cg.width), H = CGFloat(cg.height)
+        let crop = CGRect(x: CGFloat(r[0]) * W, y: CGFloat(r[1]) * H, width: CGFloat(r[2]) * W, height: CGFloat(r[3]) * H).integral
+        if let c = cg.cropping(to: crop) { img = c }
+    }
+    let req = VNRecognizeTextRequest()
+    req.recognitionLevel = .accurate
+    req.recognitionLanguages = ["zh-Hans", "en-US"]
+    req.usesLanguageCorrection = false
+    do { try VNImageRequestHandler(cgImage: img, options: [:]).perform([req]) } catch { return nil }
+    let want = normalizeAll(wanted)
+    guard !want.isEmpty else { return nil }
+    func mapped(_ x: Double, _ y: Double, _ w: Double, _ h: Double, _ conf: Float) -> OCRItem {
+        if let rg = region, rg.count == 4 {
+            return OCRItem(text: wanted, x: rg[0] + x * rg[2], y: rg[1] + y * rg[3], w: w * rg[2], h: h * rg[3], conf: conf)
+        }
+        return OCRItem(text: wanted, x: x, y: y, w: w, h: h, conf: conf)
+    }
+    var best: OCRItem? = nil
+    var bestScore = 0
+    for obs in (req.results ?? []) {
+        guard let top = obs.topCandidates(1).first else { continue }
+        let s = top.string
+        let ns = normalizeAll(s)
+        if ns.isEmpty { continue }
+        let b = obs.boundingBox
+        let full = (Double(b.minX), Double(1 - b.maxY), Double(b.width), Double(b.height))
+        if ns == want { return mapped(full.0, full.1, full.2, full.3, top.confidence) }
+        guard ns.contains(want) else { continue }
+        // 按空白拆词，找包含目标词的 token，用 Vision 子串框（失败则按字符位置横向切分兜底）
+        var idx = s.startIndex
+        while idx < s.endIndex {
+            while idx < s.endIndex, s[idx].isWhitespace { idx = s.index(after: idx) }
+            let st = idx
+            while idx < s.endIndex, !s[idx].isWhitespace { idx = s.index(after: idx) }
+            guard st < idx else { continue }
+            let tok = String(s[st..<idx])
+            let nt = normalizeAll(tok)
+            guard !nt.isEmpty, nt.contains(want) || want.contains(nt) else { continue }
+            var x = full.0, y = full.1, w = full.2, h = full.3
+            if let sb = try? top.boundingBox(for: st..<idx) {
+                let r = sb.boundingBox
+                x = Double(r.minX); y = Double(1 - r.maxY); w = Double(r.width); h = Double(r.height)
+            } else if nt.count > 0 {
+                let total = max(1, s.count)
+                let pre = s.distance(from: s.startIndex, to: st)
+                let len = s.distance(from: st, to: idx)
+                w = full.2 * Double(len) / Double(total)
+                x = full.0 + full.2 * Double(pre) / Double(total)
+            }
+            let score = nt.count
+            if best == nil || score > bestScore { best = mapped(x, y, w, h, top.confidence); bestScore = score }
+            break
+        }
+    }
+    if let b = best { return b }
+    // 兜底：OCR 个别错字时按最长公共子串模糊命中，退回整行框
+    var fuzzy: (OCRItem, Int)? = nil
+    for obs in (req.results ?? []) {
+        guard let top = obs.topCandidates(1).first else { continue }
+        let ns = normalizeAll(top.string)
+        guard ns.count >= 2 else { continue }
+        let l = lcsLen(ns, want)
+        if l >= max(2, min(want.count, ns.count) - 1) {
+            let b = obs.boundingBox
+            let it = mapped(Double(b.minX), Double(1 - b.maxY), Double(b.width), Double(b.height), top.confidence)
+            if fuzzy == nil || l > fuzzy!.1 { fuzzy = (it, l) }
+        }
+    }
+    return fuzzy?.0
+}
+
 /// 真实送达校验（文字）：在会话消息区 OCR，必须找到刚发出的文案才算成功
 func verifyTextInChat(_ c: Ctx, expected: String, shotPath: String) -> (ok: Bool, note: String) {
     let want = normalizeAll(expected)
@@ -459,7 +553,8 @@ func verifyTextInChat(_ c: Ctx, expected: String, shotPath: String) -> (ok: Bool
     guard captureWindowPNG(c.win.id, to: shotPath), let img = NSImage(contentsOfFile: shotPath), let cg = nsImageToCG(img) else {
         return (false, "截屏失败，无法校验")
     }
-    let items = ocr(cg, region: c.st.chatRect)
+    let chatR = detectChatRect(shotPath, winRect: c.win.rect)
+    let items = ocr(cg, region: chatR)
     let got = normalizeAll(items.map { $0.text }.joined())
     if got.contains(want) { return (true, "文字已确认出现在会话（OCR 全文命中）") }
     let l = lcsLen(got, want)
@@ -504,6 +599,75 @@ func diffRatio(_ p1: String, _ p2: String, region: [Double]) -> Double {
     return total > 0 ? Double(changed) / Double(total) : 0
 }
 
+// ============================== 窗口布局自适应（窗口被拖大/拖小后不靠写死归一化坐标） ==============================
+// 企微左侧导航、会话列表是固定像素宽度，聊天区随窗口宽度伸缩；原先按「某一窗口尺寸」标定的
+// 归一化坐标（chatRect / checkboxX / 搜索框 / 按钮位置）在窗口尺寸变化后都会偏位。
+// 这里统一从当前窗口截图里动态找会话区左边界，其余相对窗口/会话区换算。
+
+/// 采样会话区左边界（会话列表灰底 → 聊天区白底），返回窗口归一化 x。失败时按 411pt 兜底。
+func detectChatLeftNorm(_ shotPath: String, winRect: CGRect) -> Double {
+    var left = 411.0 / max(1.0, Double(winRect.width))
+    if let cg = loadCG(shotPath), let buf = rgbaBuffer(cg, w: cg.width, h: cg.height) {
+        let W = cg.width, H = cg.height
+        let y0 = Int(0.10 * Double(H)), y1 = Int(0.80 * Double(H))
+        let stepY = max(1, (y1 - y0) / 140)
+        let xStart = Int(0.18 * Double(W)), xEnd = Int(0.62 * Double(W))
+        let minRun = max(4, Int(0.012 * Double(W)))
+        func whiteFrac(_ x: Int) -> Double {
+            var white = 0, total = 0
+            var y = y0
+            while y < y1 {
+                let i = (y * W + x) * 4
+                if buf[i] >= 246 && buf[i + 1] >= 246 && buf[i + 2] >= 246 { white += 1 }
+                total += 1
+                y += stepY
+            }
+            return total > 0 ? Double(white) / Double(total) : 0
+        }
+        var x = xStart, runStart = -1
+        while x < xEnd {
+            if whiteFrac(x) >= 0.88 {
+                if runStart < 0 { runStart = x }
+                if x - runStart + 1 >= minRun {
+                    left = (Double(runStart) / Double(W)) - 0.002
+                    break
+                }
+            } else {
+                runStart = -1
+            }
+            x += 1
+        }
+    }
+    return max(0.18, min(0.55, left))
+}
+
+/// 动态会话区（消息显示区）归一化矩形 [x, y, w, h]。
+func detectChatRect(_ shotPath: String, winRect: CGRect) -> [Double] {
+    let left = detectChatLeftNorm(shotPath, winRect: winRect)
+    let y = 0.078
+    let h = 0.755
+    let w = max(0.30, 0.985 - left)
+    return [left, y, w, h]
+}
+
+/// 当前窗口下的会话区左边界（点/像素，窗口内坐标）
+func chatLeftPt(_ winRect: CGRect, _ shotPath: String?) -> Double {
+    if let p = shotPath { return detectChatLeftNorm(p, winRect: winRect) * Double(winRect.width) }
+    return 411.0
+}
+
+/// 动态标题栏区域（窗口归一化矩形）：只覆盖会话标题所在的顶部条
+func dynamicHeaderRect(_ winRect: CGRect) -> [Double] {
+    let W = Double(winRect.width), H = Double(winRect.height)
+    let x0 = min(0.95, (411.0 + 8.0) / max(1.0, W))
+    return [x0, 0.0, max(0.10, 0.985 - x0), min(0.20, 72.0 / max(1.0, H))]
+}
+
+/// 由窗口内「距左上角的点(pt)」换算屏幕点
+func pointInWin(_ winRect: CGRect, xPt: Double, yPt: Double) -> CGPoint {
+    CGPoint(x: winRect.minX + CGFloat(xPt), y: winRect.minY + CGFloat(yPt))
+}
+
 // ============================== 动作封装 ==============================
 struct Ctx { let st: Settings; let win: WinInfo; let dataDir: String; let debug: Bool }
 
@@ -519,28 +683,42 @@ func clickAt(_ c: Ctx, _ norm: [Double], right: Bool = false) {
 }
 
 /// 搜索并打开会话；返回 OCR 校验结果
+/// 搜索框 / 第一条结果在会话列表里的位置是固定像素（窗口拖大拖小后归一化比例会变），
+/// 用当前窗口尺寸换算；校验失败时退回 config 里的归一化坐标再试一次。
 func openChat(_ c: Ctx, name: String, debugTag: String? = nil, verify: Bool) -> (ok: Bool, reason: String) {
-    // 1) 点搜索框
-    clickAt(c, c.st.searchBox)
-    jsleep(180)
-    // 2) 全选旧内容，粘贴群名
-    key(KEY_A, flags: .maskCommand)
-    if !copyText(name) { return (false, "写剪贴板失败") }
-    key(KEY_V, flags: .maskCommand)
-    jsleep(c.st.searchWaitMs)
-    // 3) 点第一条搜索结果
-    clickAt(c, c.st.firstResult)
-    jsleep(c.st.openWaitMs)
-    // 4) 截图 OCR 校验标题
-    guard verify else { return (true, "未校验") }
-    let shotPath = c.dataDir + "/debug/\(debugTag ?? "last")-open.png"
-    if captureWindowPNG(c.win.id, to: shotPath), let img = NSImage(contentsOfFile: shotPath), let cg = nsImageToCG(img) {
-        let items = ocr(cg, region: c.st.headerRect)
-        let (ok, score, got) = titleMatches(expected: name, items: items, minScore: c.st.minScore)
-        if ok { return (true, "标题命中「\(got)」") }
-        return (false, "标题未命中目标群（OCR 识别到：\(got.isEmpty ? "无文字" : got)，score=\(String(format: "%.2f", score))）")
+    let W = max(1.0, Double(c.win.rect.width)), H = max(1.0, Double(c.win.rect.height))
+    let leftPt = chatLeftPt(c.win.rect, nil)   // 侧栏+会话列表是固定像素，不依赖截图
+    let candidates: [(search: [Double], first: [Double])] = [
+        ([(leftPt - 153.0) / W, 32.0 / H], [(leftPt - 130.0) / W, 122.0 / H]),
+        (c.st.searchBox, c.st.firstResult)
+    ]
+    var lastReason = "标题未命中"
+    for cand in candidates {
+        // 1) 点搜索框
+        clickAt(c, cand.search)
+        jsleep(180)
+        // 2) 全选旧内容，粘贴群名
+        key(KEY_A, flags: .maskCommand)
+        if !copyText(name) { return (false, "写剪贴板失败") }
+        key(KEY_V, flags: .maskCommand)
+        jsleep(c.st.searchWaitMs)
+        // 3) 点第一条搜索结果
+        clickAt(c, cand.first)
+        jsleep(c.st.openWaitMs)
+        // 4) 截图 OCR 校验标题
+        if !verify { return (true, "未校验") }
+        let shotPath = c.dataDir + "/debug/\(debugTag ?? "last")-open.png"
+        if captureWindowPNG(c.win.id, to: shotPath), let img = NSImage(contentsOfFile: shotPath), let cg = nsImageToCG(img) {
+            let hdr = dynamicHeaderRect(c.win.rect)
+            let items = ocr(cg, region: hdr)
+            let (ok, score, got) = titleMatches(expected: name, items: items, minScore: c.st.minScore)
+            if ok { return (true, "标题命中「\(got)」") }
+            lastReason = "标题未命中目标群（OCR 识别到：\(got.isEmpty ? "无文字" : got)，score=\(String(format: "%.2f", score))）"
+        } else {
+            lastReason = "截屏失败，无法校验标题"
+        }
     }
-    return (false, "截屏失败，无法校验标题")
+    return (false, lastReason)
 }
 
 func ensureFrontmost(_ st: Settings) -> Bool {
@@ -553,7 +731,11 @@ func ensureFrontmost(_ st: Settings) -> Bool {
 /// 在已打开的会话里粘贴剪贴板内容并发送；企微不在前台时拉回前台再发
 func pasteAndSend(_ c: Ctx) -> Bool {
     guard ensureFrontmost(c.st) else { return false }
-    clickAt(c, c.st.inputBox)
+    // 输入框位置随窗口尺寸变：取会话区水平中点、底部上方固定偏移（pt），避免写死归一化坐标偏位
+    let W = Double(c.win.rect.width), H = Double(c.win.rect.height)
+    let left = chatLeftPt(c.win.rect, nil)
+    let right = W >= 980 ? W - 160.0 : W - 10.0
+    click(pointInWin(c.win.rect, xPt: left + max(40.0, (right - left) * 0.5), yPt: max(40.0, H - 95.0)))
     jsleep(150)
     key(KEY_V, flags: .maskCommand)
     jsleep(c.st.afterPasteMs)
@@ -569,7 +751,7 @@ func confirmOnChat(_ c: Ctx, name: String, tag: String) -> Bool {
     if !waitUserIdle(maxMs: c.st.maxIdleWaitMs) { return false }
     let shot = "\(c.dataDir)/debug/\(tag)-recheck.png"
     guard captureWindowPNG(c.win.id, to: shot), let img = NSImage(contentsOfFile: shot), let cg = nsImageToCG(img) else { return false }
-    let items = ocr(cg, region: c.st.headerRect)
+    let items = ocr(cg, region: dynamicHeaderRect(c.win.rect))
     let r = titleMatches(expected: name, items: items, minScore: c.st.minScore)
     if r.0 { log("  · 会话仍是「\(name)」，继续") } else { err("  ✗ 人工操作后前台会话不是目标群（现为「\(r.2)」）") }
     return r.0
@@ -1050,6 +1232,26 @@ func forwardDialogWindow(pid: pid_t, mainId: Int) -> DialogWin? {
 }
 func forwardDialogRect(pid: pid_t, mainId: Int) -> CGRect? { forwardDialogWindow(pid: pid, mainId: mainId)?.rect }
 
+/// 弹窗刚弹出时有一段下滑动画（实测 y 从 ~50 滑到 ~74 才停），动画中途抓到的坐标会让截屏/点击整体偏约一行。
+/// 这里轮询到窗口位置连续两次不变，返回稳定后的 rect。
+func settleDialogRect(pid: pid_t, id: Int, fallback: CGRect) -> CGRect {
+    var last = fallback
+    var stable = 0
+    let t0 = Date()
+    while Date().timeIntervalSince(t0) < 2.0 {
+        sleepMs(120)
+        guard let cur = wecomWindowsAll(pid: pid).first(where: { $0.id == id })?.rect else { continue }
+        if abs(cur.minX - last.minX) < 1 && abs(cur.minY - last.minY) < 1 && abs(cur.width - last.width) < 1 && abs(cur.height - last.height) < 1 {
+            stable += 1
+            if stable >= 2 { return cur }
+        } else {
+            stable = 0
+        }
+        last = cur
+    }
+    return last
+}
+
 /// 弹窗截屏：优先按窗口 id 截（~0.2s），尺寸不符再退回按矩形截（~0.5s）
 func captureDialogPNG(id: Int?, rect: CGRect, to path: String) -> Bool {
     if let wid = id, captureWindowPNG(wid, to: path), let img = NSImage(contentsOfFile: path),
@@ -1062,15 +1264,32 @@ func captureDialogPNG(id: Int?, rect: CGRect, to path: String) -> Bool {
 /// 在窗口截图中 OCR 找一段文字并返回其位置（窗口归一化坐标）
 func findTextInWindow(_ win: WinInfo, text wanted: String, dataDir: String, tag: String, region: [Double]? = nil) -> OCRItem? {
     let shot = "\(dataDir)/debug/\(tag)-find.png"
-    guard captureWindowPNG(win.id, to: shot) else { return nil }
-    let raw = ocrImageFile(shot, region: region)
-    let items: [OCRItem]
-    if let rg = region {
-        items = raw.map { OCRItem(text: $0.text, x: rg[0] + $0.x * rg[2], y: rg[1] + $0.y * rg[3], w: $0.w * rg[2], h: $0.h * rg[3], conf: $0.conf) }
-    } else { items = raw }
+    guard captureWindowPNG(win.id, to: shot), let img = NSImage(contentsOfFile: shot), let cg = nsImageToCG(img) else { return nil }
+    return ocrFindSubItem(cg, region: region, wanted: wanted)
+}
+
+/// 右键菜单是企业微信弹出的独立窗口（不在主窗口截图里）。右键后找出「新出现的弹出窗口」，
+/// 截它做 OCR 找菜单项；坐标是菜单窗口内的归一化坐标，点击时须用菜单窗口自身的 rect 换算。
+func findPopupMenuItem(pid: pid_t, mainWin: WinInfo, beforeIds: Set<Int>, text wanted: String, dataDir: String, tag: String) -> (item: OCRItem, win: WinInfo)? {
+    var popup: WinInfo? = nil
+    let t0 = Date()
+    while Date().timeIntervalSince(t0) * 1000 < 700 {
+        let cands = wecomWindowsAll(pid: pid).filter { w in
+            w.id != mainWin.id && !beforeIds.contains(w.id)
+                && w.rect.width >= 60 && w.rect.width <= 560 && w.rect.height >= 40 && w.rect.height <= 1000
+        }
+        if let p = cands.max(by: { $0.rect.width * $0.rect.height < $1.rect.width * $1.rect.height }) { popup = p; break }
+        sleepMs(60)
+    }
+    guard let pw = popup else { return nil }
+    // 注意：对独立弹出菜单用 screencapture -l 截出来的往往是「主窗口+菜单」的合并画面，坐标对不上菜单窗口；
+    // 所以按菜单窗口的屏幕矩形直接截屏，OCR 的归一化坐标就严格相对 pw.rect。
+    let shot = "\(dataDir)/debug/\(tag)-menuwin.png"
+    guard captureRectPNG(pw.rect, to: shot) else { return nil }
+    let items = ocrImageFile(shot)
     let w = normalizeAll(wanted)
-    for it in items where normalizeAll(it.text) == w { return it }
-    for it in items where normalizeAll(it.text).contains(w) && w.count >= 2 { return it }
+    for it in items where normalizeAll(it.text) == w { return (it, pw) }
+    for it in items where normalizeAll(it.text).contains(w) && w.count >= 2 { return (it, pw) }
     return nil
 }
 
@@ -1083,46 +1302,361 @@ func firstInt(_ s: String) -> Int? {
     return Int(digits)
 }
 
-/// 弹窗里搜索并勾选一个群
-func dialogSelectGroup(_ name: String, dlg: CGRect, dlgId: Int?, st: Settings, tag: String, dataDir: String) -> (ok: Bool, note: String) {
-    let leftRegion = [0.0, 0.12, 0.5, 0.86]
-    var lastReason = ""
-    for attempt in 0..<2 {
-        clickInRect(dlg, 0.248, 0.070)
-        jsleep(55)
-        key(KEY_A, flags: .maskCommand)
-        _ = copyText(name)
-        key(KEY_V, flags: .maskCommand)
-        jsleep(attempt == 0 ? st.multiDialogSearchWaitMs : st.multiDialogSearchWaitMs + 320)
-        let shot = "\(dataDir)/debug/multi-dlg-\(tag).png"
-        guard captureDialogPNG(id: dlgId, rect: dlg, to: shot) else { return (false, "弹窗截屏失败") }
-        let items = ocrImageFile(shot, region: leftRegion)
-        let want = normalizeAll(name)
-        var best: (score: Double, cy: Double, text: String)? = nil
-        for raw in items {
-            let cy = 0.12 + raw.cy * 0.86
-            let cx = raw.cx * 0.5
-            if cy < 0.15 || cy > 0.86 || cx > 0.5 { continue }
-            let got = normalizeAll(raw.text)
-            if got.count < 2 { continue }
-            let l = lcsLen(got, want)
-            let denom = Double(max(1, min(got.count, want.count)))
-            var score = Double(l) / denom
-            if got == want { score = 1.0 }
-            if score > 0.72 && (best == nil || score > best!.score) { best = (score, cy, raw.text) }
+/// 直接键入 Unicode 文本（不经过剪贴板；用于弹窗搜索框粘贴偶发失效时的兜底）
+func typeUnicode(_ s: String) {
+    for ch in s {
+        let utf16 = Array(String(ch).utf16)
+        if let d = CGEvent(keyboardEventSource: hid, virtualKey: 0, keyDown: true) {
+            d.keyboardSetUnicodeString(stringLength: utf16.count, unicodeString: utf16)
+            d.post(tap: .cghidEventTap)
         }
-        if let m = best {
-            clickInRect(dlg, 0.047, m.cy)
-            jsleep(70)
-            return (true, String(format: "命中「%@」%.2f", m.text, m.score))
+        jsleep(14)
+        if let u = CGEvent(keyboardEventSource: hid, virtualKey: 0, keyDown: false) {
+            u.keyboardSetUnicodeString(stringLength: utf16.count, unicodeString: utf16)
+            u.post(tap: .cghidEventTap)
         }
-        lastReason = "弹窗结果里没找到匹配行（搜：\(name)）"
-        jsleep(180) // 失误修正：清空重搜一次
+        jsleep(14)
     }
-    return (false, lastReason + "，已重搜 1 次仍无匹配")
+    touchOwn()
 }
 
-/// 读弹窗右上角「已选择N个聊天」（只 OCR 右上小块）
+/// 弹窗里搜索并勾选一个群
+/// 用 OCR 在弹窗截图里找「搜索」占位文字，返回搜索框内一个可点击的点（归一化坐标）。
+/// 弹窗布局/截图裁剪会随窗口位置略有变化，固定坐标不可靠，所以运行时现测。
+func dialogSearchBoxPoint(dlg: CGRect, dlgId: Int?, dataDir: String, tag: String) -> (x: Double, y: Double)? {
+    let shot = "\(dataDir)/debug/multi-dlg-\(tag)-search.png"
+    // 必须按屏幕矩形截屏：screencapture -l 弹窗 id 会把后面的主窗口内容一起截进来（主窗口左上角也有个「搜索」框），坐标会错
+    guard captureRectPNG(dlg, to: shot) else { return nil }
+    let region = [0.0, 0.0, 0.5, 0.22]
+    let items = ocrImageFile(shot, region: region)
+    // 占位文字只在搜索框为空时出现；取弹窗顶部区域里最大 cy 的「搜索」命中
+    var best: (x: Double, y: Double)? = nil
+    for it in items {
+        let t = normalizeAll(it.text)
+        if t.contains("搜索") {
+            let cy = region[1] + it.cy * region[3]
+            let cxAbs = region[0] + it.cx * region[2]
+            // 只认搜索框占位文字（稳定窗口下 cy≈0.078）；弹窗顶部标题里也可能出现「搜索」字样（cy≈0.03），不能要
+            if cy < 0.05 || cy > 0.11 { continue }
+            if best == nil || cy > best!.y {
+                // 点占位文字右侧的空白输入区（搜索框横向延伸到 ~0.46）
+                let x = min(max(cxAbs + 0.12, 0.16), 0.36)
+                best = (x, cy)
+            }
+        }
+    }
+    if let b = best { return b }
+    return (0.25, 0.078)
+}
+
+/// 从结果行 OCR 文本里取「群名的可见部分」（截断省略号 / 人数 / 外部 之前的部分）。
+/// 结果列表会把长群名截成「「每天抢福利」-微拍江湖...（439）外部」，不能直接拿它和完整群名做相似度。
+func dialogRowVisibleName(_ text: String) -> String {
+    var t = text
+    // OCR 偶尔把行首图标/勾选框/头像区域的杂字拼到群名前（如「•髒「每天抢福利...」），以「为群名起点
+    if let r = t.range(of: "「") {
+        let after = String(t[r.lowerBound...])
+        if normalizeAll(after).count >= 4 { t = after }
+    }
+    // OCR 会把截断省略号识别成各种形态：... / .. / 单点 . / … / ⋯ / ·，都要截断
+    for cut in ["...", "…", "⋯", "..", ".", "·", "（", "("] {
+        if let r = t.range(of: cut) { t = String(t[t.startIndex..<r.lowerBound]) }
+    }
+    t = t.replacingOccurrences(of: "外部", with: "")
+    return normalizeAll(t)
+}
+
+/// 结果行是否被列表截断（群名过长显示成省略号；OCR 可能只读出一个点「.」，或带「外部/必面」后缀）
+func dialogRowTruncated(_ text: String) -> Bool {
+    for mark in ["...", "…", "⋯", "..", ".", "·"] where text.contains(mark) { return true }
+    if text.contains("外部") || text.contains("必面") { return true }
+    return false
+}
+
+/// 最长公共子序列长度（允许跳过 OCR 多识别的杂字，如群名中间多出的「山」）
+func lcsSubseqLen(_ a: String, _ b: String) -> Int {
+    let A = Array(a), B = Array(b)
+    if A.isEmpty || B.isEmpty { return 0 }
+    var prev = [Int](repeating: 0, count: B.count + 1)
+    var cur = prev
+    for i in 1...A.count {
+        for j in 1...B.count {
+            cur[j] = A[i - 1] == B[j - 1] ? prev[j - 1] + 1 : max(prev[j], cur[j - 1])
+        }
+        swap(&prev, &cur)
+    }
+    return prev[B.count]
+}
+
+/// 结果行是否匹配目标群名：
+/// - 未截断的完整群名：要求长度一致且最多 1 个 OCR 错字（避免「福利群1」误配「福利群10」）
+/// - 截断行（可见名明显比目标短）：可见部分是群名前缀，OCR 可能有错字/多字/漏字（如「」→山、微拍→微抽、
+///   省略号→单点或直接消失、外部→必面），用最长公共子序列按「可见名覆盖率」判断；
+///   searchVerified=true 表示已 OCR 搜索框确认搜索词就是目标群名，此时容错可再放宽（搜全文时第一行就是目标群）
+func dialogRowMatches(_ text: String, want: String, searchVerified: Bool = false) -> Bool {
+    let vis = dialogRowVisibleName(text)
+    if vis.count < 4 { return false }
+    if want.hasPrefix(vis) { return true }
+    let a = Array(vis), b = Array(want)
+    let common = lcsSubseqLen(vis, want)
+    // 可见名比目标短 2 字以上 → 一定是被截断/OCR 漏字，按前缀相似度匹配
+    let partial = dialogRowTruncated(text) || a.count <= b.count - 2
+    if partial {
+        let ratio = Double(common) / Double(max(1, a.count))
+        let minRatio = searchVerified ? 0.5 : 0.68
+        let minCommon = searchVerified ? max(4, Int((Double(a.count) * 0.55).rounded(.up)))
+                                      : max(6, Int((Double(a.count) * 0.7).rounded(.up)))
+        return common >= minCommon && ratio >= minRatio
+    }
+    guard a.count == b.count else { return false }
+    var same = 0
+    for i in 0..<a.count where a[i] == b[i] { same += 1 }
+    return same >= a.count - 1
+}
+
+/// 搜索框里的文字是否就是目标群名（OCR 通常能完整读出，如「Q「每天抢福利」-微拍江湖福利群306」）。
+/// 用来避免粘贴未生效/残留上一个群名时，把截断后长得一模一样的其他群行当成目标。
+func searchBoxMatches(_ text: String, want: String) -> Bool {
+    let vis = normalizeAll(text)
+    if vis.isEmpty || want.count < 4 { return false }
+    if vis.contains(want) { return true }
+    // 允许 1~2 个 OCR 错字，但群号尾数必须一致（防「…305」误当「…306」）
+    guard vis.count >= want.count - 2 else { return false }
+    let tail = String(want.suffix(3))
+    if !vis.hasSuffix(tail) { return false }
+    return lcsSubseqLen(vis, want) >= want.count - 2
+}
+
+/// 弹窗是否还开着（点击落到群行内容上会打开群聊并把转发弹窗关掉）
+func dialogAlive(pid: pid_t, id: Int?) -> Bool {
+    guard let id = id else { return true }
+    return wecomWindowsAll(pid: pid).contains { $0.id == id }
+}
+
+/// 在弹窗截图里找 rowCy 行左侧勾选框的中心（归一化），并返回它是否已勾选（蓝色实心）。
+/// 必须点准勾选框本身：点到行内容/空白会把群聊打开并关掉弹窗，无法勾选。
+func dialogRowCheckboxHit(dlgId: Int?, dlg: CGRect, rowCy: Double, dataDir: String, tag: String) -> (x: Double, y: Double, checked: Bool)? {
+    // 先把鼠标移开结果列表再截屏，悬停/选中行状态稳定
+    moveMouse(CGPoint(x: dlg.minX + 0.62 * dlg.width, y: dlg.minY + 0.55 * dlg.height))
+    jsleep(110)
+    let shot = "\(dataDir)/debug/multi-dlg-\(tag)-chk.png"
+    guard captureDialogPNG(id: dlgId, rect: dlg, to: shot), let cg = loadCG(shot) else { return nil }
+    let W = cg.width, H = cg.height
+    guard let buf = rgbaBuffer(cg, w: W, h: H) else { return nil }
+    func px(_ x: Int, _ y: Int) -> (Int, Int, Int) { let i = (y * W + x) * 4; return (Int(buf[i]), Int(buf[i + 1]), Int(buf[i + 2])) }
+    // 勾选框在弹窗左缘约 0.033~0.055 竖列内（720pt 宽弹窗为 24~40pt 处，再往右是群头像）
+    let x0 = max(0, Int(0.030 * Double(W))), x1 = min(W - 1, Int(0.058 * Double(W)))
+    let cyPx = Int(rowCy * Double(H))
+    let rad = max(8, Int(0.021 * Double(H)))
+    let y0 = max(0, cyPx - rad), y1 = min(H - 1, cyPx + rad)
+    var minX = Int.max, maxX = -1, minY = Int.max, maxY = -1
+    var grayN = 0, lightN = 0, fillN = 0
+    for y in y0...y1 {
+        for x in x0...x1 {
+            let (r, g, b) = px(x, y)
+            // 白底行未勾选框：灰色细边框 #9EA0A3
+            let grayRing = r >= 120 && r <= 205 && abs(r - g) <= 14 && abs(g - b) <= 14
+            // 蓝色选中行上的已勾选框：比行底更亮的浅蓝边框 #8DB0F1
+            let lightBorder = r >= 120 && r <= 165 && g >= 155 && g <= 200 && b >= 225 && b - r >= 55 && g - r >= 12
+            // 已勾选填充块 #417CE8（行底蓝色 r≈57；填充蓝色 r≈65，用 r>=61 区分）
+            let fillBlue = r >= 61 && r <= 100 && g >= 108 && g <= 145 && b >= 220 && b - r >= 130
+            if grayRing { grayN += 1 }
+            if lightBorder { lightN += 1 }
+            if fillBlue { fillN += 1 }
+            if grayRing || lightBorder || fillBlue {
+                if x < minX { minX = x }; if x > maxX { maxX = x }
+                if y < minY { minY = y }; if y > maxY { maxY = y }
+            }
+        }
+    }
+    guard maxX >= minX, maxY >= minY else { return nil }
+    let scale = Double(W) / max(1.0, Double(dlg.width))
+    let bw = Double(maxX - minX + 1) / scale, bh = Double(maxY - minY + 1) / scale
+    guard bw >= 10 && bw <= 24 && bh >= 10 && bh <= 24 else { return nil }
+    // 已勾：蓝色行上出现浅蓝边框，或白底行上整块蓝色填充；未勾：只有灰边 + 白内心
+    let checked = lightN >= 25 || (grayN < 25 && fillN >= 80)
+    return (Double(minX + maxX) / 2.0 / Double(W), Double(minY + maxY) / 2.0 / Double(H), checked)
+}
+
+/// 截弹窗左侧区域：解析搜索结果行（名字行 + 人数行按 cy 归并成一行），并同时 OCR 搜索框里的实际搜索词
+func dialogResultRows(dlg: CGRect, dataDir: String, tag: String) -> (rows: [(cy: Double, text: String)], searchText: String) {
+    let shot = "\(dataDir)/debug/multi-dlg-\(tag).png"
+    guard captureRectPNG(dlg, to: shot) else { return ([], "") }
+    // 搜索框在弹窗顶部左侧（cy≈0.072），OCR 出里面实际生效的搜索词用于校验
+    var searchParts: [String] = []
+    for it in ocrImageFile(shot, region: [0.0, 0.0, 0.5, 0.12]) {
+        let cy = it.cy * 0.12
+        let cx = it.cx * 0.5
+        if cy < 0.035 || cy > 0.115 { continue }
+        if cx < 0.08 || cx > 0.48 { continue }
+        if normalizeAll(it.text).count < 3 { continue }
+        searchParts.append(it.text)
+    }
+    let searchText = searchParts.joined(separator: " ")
+    let region = [0.0, 0.12, 0.5, 0.88]
+    var raw: [(cy: Double, cx: Double, text: String)] = []
+    for it in ocrImageFile(shot, region: region) {
+        let cy = 0.12 + it.cy * 0.88
+        let cx = it.cx * 0.5
+        if cy < 0.105 || cy > 0.995 { continue }   // 搜索框占位/已输入文字在 cy≈0.07；第一条结果行中心约 0.145
+        if cx < 0.02 || cx > 0.50 { continue }
+        // 结果行最左侧是群头像（九宫格缩略图），图里的字会被 OCR 单独识别出来（如「然图容」），
+        // 与群名行按 cy 合并后会拼到群名前，导致群名匹配失败（福利群148 即此原因）。
+        // 群名文字框从弹窗 x≈0.126 开始（中心约 0.30），头像噪声中心在 0.12 以内，直接过滤。
+        if cx < 0.13 { continue }
+        let t = it.text.trimmingCharacters(in: .whitespaces)
+        if normalizeAll(t).count < 2 { continue }
+        raw.append((cy, cx, t))
+    }
+    raw.sort { $0.cy < $1.cy }
+    var rows: [(cy: Double, text: String)] = []
+    var group: [(cx: Double, text: String)] = []
+    var groupCy = 0.0
+    func flushGroup() {
+        guard !group.isEmpty else { return }
+        let joined = group.sorted { $0.cx < $1.cx }.map { $0.text }.joined(separator: " ")
+        rows.append((groupCy, joined))
+        group.removeAll()
+    }
+    for r in raw {
+        if !group.isEmpty, abs(groupCy - r.cy) < 0.03 {
+            group.append((r.cx, r.text))
+        } else {
+            flushGroup()
+            groupCy = r.cy
+            group.append((r.cx, r.text))
+        }
+    }
+    flushGroup()
+    return (rows, searchText)
+}
+
+/// 滚动弹窗左侧结果列表
+func scrollDialogList(_ dlg: CGRect, down: Bool) {
+    let p = CGPoint(x: dlg.minX + 0.22 * dlg.width, y: dlg.minY + 0.62 * dlg.height)
+    moveMouse(p)
+    jsleep(60)
+    // 实测 1 个 line 事件只滚 ~4px（约 0.08 行），26 个事件 ≈ 2 行
+    for _ in 0..<26 {
+        if let ev = CGEvent(scrollWheelEvent2Source: hid, units: .line, wheelCount: 1, wheel1: down ? -3 : 3, wheel2: 0, wheel3: 0) {
+            ev.location = p
+            ev.post(tap: .cghidEventTap)
+        }
+        touchOwn()
+        jsleep(28)
+    }
+    touchOwn()
+    jsleep(200)
+}
+
+/// 在弹窗左侧搜索结果里勾选一个群：
+/// 搜索完整群名 → OCR 结果行 → 取最上面那条匹配行（完整群名搜索时目标群排第一）
+/// → 直接点该行左侧的勾选框（不点行内容、不点ⓘ/不开预览，避免把群聊打开、弹窗被关掉）
+/// → 回读勾选框确认变成已勾选，且弹窗仍然存活。
+func dialogSelectGroup(_ name: String, dlg: CGRect, dlgId: Int?, st: Settings, tag: String, dataDir: String, pid: pid_t) -> (ok: Bool, note: String) {
+    let want = normalizeAll(name)
+    let sb = (x: 0.25, y: 0.078)
+    var lastReason = "弹窗结果里没找到匹配行（搜：\(name)）"
+    var notFoundCount = 0   // 搜索框词已确认正确、且弹窗明确显示「没有找到相关结果」的次数
+    for attempt in 0..<3 {
+        // 有人正在用这台电脑（切窗口/截图取色等）时先让路，避免点击被遮挡、或把搜索词打到别的窗口
+        if externalActivity(recentWithin: 0.9) {
+            if !waitUserIdle(maxMs: st.maxIdleWaitMs) { return (false, "__human__") }
+        }
+        if !dialogAlive(pid: pid, id: dlgId) { return (false, "转发弹窗已关闭（群聊被打开），中止勾选") }
+        clickInRect(dlg, sb.x, sb.y)
+        jsleep(70)
+        if attempt == 0 { clickInRect(dlg, sb.x, sb.y); jsleep(90) }
+        key(KEY_A, flags: .maskCommand)
+        jsleep(40)
+        if attempt < 2 {
+            _ = copyText(name)
+            jsleep(100)
+            key(KEY_V, flags: .maskCommand)
+        } else {
+            typeUnicode(name)
+        }
+        jsleep(st.multiDialogSearchWaitMs + (attempt == 0 ? 0 : 320))
+        // 等结果列表刷出来（第一次搜索有时 OCR 时结果还是空的）：最多轮询 ~1.8s
+        var rows: [(cy: Double, text: String)] = []
+        var cands: [(cy: Double, text: String)] = []
+        var searchText = ""
+        var searchOK = false
+        let t0 = Date()
+        while Date().timeIntervalSince(t0) < 1.8 {
+            if !dialogAlive(pid: pid, id: dlgId) { return (false, "转发弹窗已关闭（群聊被打开），中止勾选") }
+            let res = dialogResultRows(dlg: dlg, dataDir: dataDir, tag: "\(tag)-\(attempt)-s0")
+            rows = res.rows
+            searchText = res.searchText
+            searchOK = searchBoxMatches(searchText, want: want)
+            // 搜索框里实际生效的词不是目标群名（粘贴未生效/残留上一个群名）：结果行是别的群，绝不能勾
+            if !searchText.isEmpty && !searchOK {
+                sleepMs(160)
+                continue
+            }
+            cands = rows.filter { dialogRowMatches($0.text, want: want, searchVerified: searchOK) }
+            if !cands.isEmpty { break }
+            sleepMs(160)
+        }
+        if cands.isEmpty {
+            let noResult = rows.contains { r in
+                let t = normalizeAll(r.text)
+                return t.contains("没有找到相关结果") || t.contains("未找到相关结果") || t.contains("没有找到") || t.contains("未找到")
+            }
+            if searchOK && noResult {
+                // 搜索框里确实是目标群名，弹窗却明确提示没有找到相关结果 → 群不存在/已改名/不在该账号
+                notFoundCount += 1
+                lastReason = "__notfound__：企业微信搜索「\(name)」显示「没有找到相关结果」（群可能已解散/改名/账号不在群内）"
+                log("  · 弹窗显示「没有找到相关结果」（第 \(attempt + 1) 次，搜索词已确认正确，截图 \(dataDir)/debug/multi-dlg-\(tag)-\(attempt)-s0.png）")
+            } else if !searchText.isEmpty && !searchOK {
+                lastReason = "搜索框里的搜索词不是目标群名（OCR：「\(searchText)」）"
+                log("  · 弹窗搜索词校验未通过（第 \(attempt + 1) 次，搜索框 OCR：「\(searchText)」，截图 \(dataDir)/debug/multi-dlg-\(tag)-\(attempt)-s0.png）")
+            } else if rows.isEmpty {
+                lastReason = "弹窗搜索结果为空（可能搜索词未生效）"
+            } else {
+                lastReason = "弹窗结果里没找到匹配「\(name)」的行（OCR \(rows.count) 行）"
+                log("  · 弹窗搜索无匹配（第 \(attempt + 1) 次，OCR \(rows.count) 行，截图 \(dataDir)/debug/multi-dlg-\(tag)-\(attempt)-s0.png）")
+            }
+            jsleep(180)
+            continue
+        }
+        // 结果按相关度排序：完整群名搜索时目标群就是最上面那条匹配行
+        guard let c = cands.min(by: { $0.cy < $1.cy }) else { continue }
+        // 直接点左侧勾选框（按截图实测方框中心，不碰行内容），点完回读确认已勾选且弹窗还在
+        var clicked = false
+        for clickTry in 0..<2 {
+            if externalActivity(recentWithin: 0.8) {
+                if !waitUserIdle(maxMs: st.maxIdleWaitMs) { return (false, "__human__") }
+            }
+            if !dialogAlive(pid: pid, id: dlgId) { return (false, "点勾选框时转发弹窗被关闭（可能点到了群聊行）") }
+            let hit = dialogRowCheckboxHit(dlgId: dlgId, dlg: dlg, rowCy: c.cy, dataDir: dataDir, tag: "\(tag)-\(attempt)-c\(clickTry)")
+            if hit?.checked == true {
+                // 点击前该结果行已经是已勾选：说明这一行本轮早就被勾过（典型场景：群39 的搜索结果首行实际是群391，
+                // 前面按群名互为前缀误勾了它；现在搜真正的 391 时看到的就是已勾选）。返回特殊标记交给调用方消解冲突。
+                return (true, hit == nil ? "__already_checked__" : "__already_checked__：点击前结果行勾选框已是已勾选（cy=\(String(format: "%.3f", c.cy))）")
+            }
+            let hx = hit?.x ?? 0.048, hy = hit?.y ?? c.cy
+            clickInRect(dlg, hx, hy)
+            jsleep(160)
+            if !dialogAlive(pid: pid, id: dlgId) {
+                return (false, "点群「\(name)」勾选框后转发弹窗被关闭（点到群聊行打开了群聊）")
+            }
+            if let v = dialogRowCheckboxHit(dlgId: dlgId, dlg: dlg, rowCy: c.cy, dataDir: dataDir, tag: "\(tag)-\(attempt)-v\(clickTry)"), v.checked {
+                clicked = true; break
+            }
+        }
+        if !clicked {
+            lastReason = "已找到匹配行并点勾选框但未变成已勾选（截图 \(dataDir)/debug/multi-dlg-\(tag)-\(attempt)-v*.png）"
+            jsleep(140)
+            continue
+        }
+        return (true, String(format: "直接勾选左侧勾选框（搜索第%d次/首行cy=%.3f）", attempt + 1, c.cy))
+    }
+    if notFoundCount >= 2 {
+        return (false, "__notfound__：企业微信搜索「\(name)」显示「没有找到相关结果」（群可能已解散/改名/账号不在群内）")
+    }
+    return (false, lastReason)
+}
 func dialogSelectedCount(dlg: CGRect, dlgId: Int?, dataDir: String, tag: String) -> Int? {
     let shot = "\(dataDir)/debug/multi-dlg-\(tag)-count.png"
     guard captureDialogPNG(id: dlgId, rect: dlg, to: shot) else { return nil }
@@ -1153,36 +1687,187 @@ func dialogClickSend(dlg: CGRect, dlgId: Int?, dataDir: String, tag: String) -> 
     return true
 }
 
-func dialogCancelButton(_ dlg: CGRect, dlgId: Int? = nil) {
-    let tmp = NSTemporaryDirectory() + "wcbot-dlg-\(UUID().uuidString).png"
-    let region = [0.5, 0.70, 0.5, 0.30]
-    if captureDialogPNG(id: dlgId, rect: dlg, to: tmp) {
-        for raw in ocrImageFile(tmp, region: region) {
-            let cx = 0.5 + raw.cx * 0.5
-            let cy = 0.70 + raw.cy * 0.30
-            if normalizeAll(raw.text) == "取消" {
-                clickInRect(dlg, cx, cy)
-                try? FileManager.default.removeItem(atPath: tmp)
-                return
+func dialogCancelButton(_ dlg: CGRect, dlgId: Int? = nil, pid: pid_t? = nil, mainId: Int? = nil, st: Settings? = nil) {
+    func stillOpen() -> Bool {
+        guard let pid = pid, let mainId = mainId else { return false }
+        return forwardDialogWindow(pid: pid, mainId: mainId) != nil
+    }
+    let tries = (pid != nil && mainId != nil) ? 2 : 1
+    for _ in 0..<tries {
+        // 企微失去焦点时点击打不到弹窗（取消按钮点了没反应，弹窗残留）：先激活再点
+        if let st = st { _ = ensureFrontmost(st); jsleep(90) }
+        let tmp = NSTemporaryDirectory() + "wcbot-dlg-\(UUID().uuidString).png"
+        let region = [0.5, 0.70, 0.5, 0.30]
+        var clicked = false
+        if captureDialogPNG(id: dlgId, rect: dlg, to: tmp) {
+            for raw in ocrImageFile(tmp, region: region) {
+                let cx = 0.5 + raw.cx * 0.5
+                let cy = 0.70 + raw.cy * 0.30
+                if normalizeAll(raw.text) == "取消" {
+                    clickInRect(dlg, cx, cy)
+                    clicked = true
+                    break
+                }
             }
         }
+        try? FileManager.default.removeItem(atPath: tmp)
+        if !clicked { clickInRect(dlg, 0.619, 0.936) }
+        guard pid != nil, mainId != nil else { return }
+        // 等弹窗消失；没关掉就重试（点击可能落在动画中/失焦的弹窗上）
+        let t0 = Date()
+        while Date().timeIntervalSince(t0) < 0.9 {
+            if !stillOpen() { return }
+            sleepMs(90)
+        }
+        jsleep(160)
     }
-    try? FileManager.default.removeItem(atPath: tmp)
-    clickInRect(dlg, 0.619, 0.936)
+    // 兜底：Esc 关弹窗
+    key(KEY_ESC)
+    jsleep(240)
 }
 
-/// 退出多选模式（点左下角浮动工具条的 X）
+/// 当前截图是否还在多选模式：自动找勾选框列并检出勾选框（蓝块或灰框）。窗口尺寸变化不影响。
+func multiSelectBoxes(_ c: Ctx, shotPath: String) -> (boxes: [CheckBox], colX: Double?) {
+    var pxPerPt = 2.0
+    if let cg = loadCG(shotPath) { pxPerPt = max(1.0, Double(cg.width) / max(1.0, Double(c.win.rect.width))) }
+    let chatR = detectChatRect(shotPath, winRect: c.win.rect)
+    guard let col = detectCheckboxColumnX(shotPath, chatLeft: chatR[0], pxPerPt: pxPerPt, yMin: chatR[1], yMax: chatR[1] + chatR[3]) else { return ([], nil) }
+    return (detectCheckboxes(shotPath, cxNorm: col, pxPerPt: pxPerPt, yMin: chatR[1], yMax: chatR[1] + chatR[3]), col)
+}
+
+/// 浮动工具条右侧 X 的位置：OCR 找「添加至」，X 在它右侧固定约 74pt 处（随窗口尺寸自适应）
+func multiSelectCloseXPoint(_ c: Ctx, shotPath: String) -> CGPoint? {
+    guard let cg = loadCG(shotPath) else { return nil }
+    let W = Double(c.win.rect.width), H = Double(c.win.rect.height)
+    let chatLeft = detectChatLeftNorm(shotPath, winRect: c.win.rect)
+    let region = [chatLeft, 0.80, max(0.20, 0.985 - chatLeft), 0.19]
+    guard let anchor = ocrFindSubItem(cg, region: region, wanted: "添加至") ?? ocrFindSubItem(cg, region: region, wanted: "删除") else { return nil }
+    let xPt = anchor.cx * W + 74.0
+    let yPt = anchor.cy * H
+    return pointInWin(c.win.rect, xPt: min(W - 6.0, xPt), yPt: yPt)
+}
+
+/// 退出多选模式：先按 Esc（不依赖工具条位置）；没退出再点浮条右侧 X（位置从 OCR 动态推算），并确认勾选框确实消失
 func cancelMultiSelect(_ c: Ctx) {
-    click(screenPoint([0.8046, 0.899], c.win.rect))
-    jsleep(300)
-    key(KEY_ESC)
-    jsleep(200)
+    let tmp = "\(c.dataDir)/debug/_cancel-ms.png"
+    func active() -> Bool {
+        guard captureWindowPNG(c.win.id, to: tmp) else { return false }
+        return !multiSelectBoxes(c, shotPath: tmp).boxes.isEmpty
+    }
+    if !active() { return }
+    // 弹窗关闭后企业微信可能失去焦点：先激活主窗口，否则点击 X / Esc 都打不到它
+    _ = ensureFrontmost(c.st)
+    jsleep(140)
+    if !active() { return }
+    for attempt in 0..<4 {
+        if attempt > 0 {
+            _ = ensureFrontmost(c.st)
+            jsleep(100)
+        }
+        // 1) Esc 优先
+        key(KEY_ESC)
+        jsleep(300)
+        if !active() { return }
+        // 2) 点浮动工具条上的 X
+        if let p = multiSelectCloseXPoint(c, shotPath: tmp) {
+            click(p)
+            jsleep(340)
+            if !active() { return }
+        }
+        jsleep(150)
+    }
 }
 
 struct CheckBox { let cy: Double; let checked: Bool }
 
 /// 在窗口截图里按像素特征检测多选勾选框：蓝色实心方块=已勾；细灰边框上下成对=未勾
-func detectCheckboxes(_ path: String, cxNorm: Double) -> [CheckBox] {
+/// 多选模式下：在会话区左缘自动找勾选框所在竖列 x（窗口归一化）。
+/// 已勾=实心蓝块（约 #417CE8），未勾=16pt 细灰边空心方框。窗口宽度变了勾选框的归一化 x 会变，
+/// 所以不再写死 config.multiCheckboxX，而是每次从截图里找。
+func detectCheckboxColumnX(_ path: String, chatLeft: Double, pxPerPt: Double, yMin: Double, yMax: Double) -> Double? {
+    guard let cg = loadCG(path) else { return nil }
+    let W = cg.width, H = cg.height
+    guard let buf = rgbaBuffer(cg, w: W, h: H) else { return nil }
+    func px(_ x: Int, _ y: Int) -> (Int, Int, Int) { let i = (y * W + x) * 4; return (Int(buf[i]), Int(buf[i + 1]), Int(buf[i + 2])) }
+    let x0 = max(0, Int(chatLeft * Double(W)))
+    let x1 = min(W - 1, x0 + Int(56.0 * pxPerPt))
+    let yy0 = max(0, Int(yMin * Double(H))), yy1 = min(H - 1, Int(yMax * Double(H)))
+    let step = max(1, Int(pxPerPt.rounded()))
+    let boxPx = 16.0 * pxPerPt
+    // 1) 已勾：实心蓝块（按行聚类，避免把「选择到这里」等蓝色链接字混进来；多行勾选框也能各自成块）
+    var blueRows: [Int: [(Int, Int)]] = [:]   // y -> [(x, y)] 采样点
+    var x = x0
+    while x <= x1 {
+        var y = yy0
+        while y <= yy1 {
+            let (r, g, b) = px(x, y)
+            if b >= 185 && b - r >= 70 && b - g >= 40 && r < 160 { blueRows[y, default: []].append((x, y)) }
+            y += step
+        }
+        x += step
+    }
+    let ys = blueRows.keys.sorted()
+    var clusters: [[Int]] = []
+    for y in ys {
+        if let last = clusters.last, let ly = last.last, y - ly <= max(step * 2, Int(boxPx * 0.5)) {
+            clusters[clusters.count - 1].append(y)
+        } else {
+            clusters.append([y])
+        }
+    }
+    for cl in clusters {
+        var bxMin = Int.max, bxMax = -1, byMin = Int.max, byMax = -1, count = 0
+        for y in cl {
+            for p in blueRows[y] ?? [] {
+                count += 1
+                if p.0 < bxMin { bxMin = p.0 }; if p.0 > bxMax { bxMax = p.0 }
+                if p.1 < byMin { byMin = p.1 }; if p.1 > byMax { byMax = p.1 }
+            }
+        }
+        let bw = Double(bxMax - bxMin) + Double(step), bh = Double(byMax - byMin) + Double(step)
+        let sampledArea = max(1.0, (bw / Double(step)) * (bh / Double(step)))
+        let density = Double(count) / sampledArea
+        // 16pt 方形实心块：宽高都在 0.7~1.4 倍 boxPx，填充密度 ≥0.45（字形/链接文字稀疏，密度只有 0.2 左右）
+        if bw >= boxPx * 0.7 && bw <= boxPx * 1.4 && bh >= boxPx * 0.7 && bh <= boxPx * 1.4 && density >= 0.45 {
+            return (Double(bxMin) + Double(bxMax)) / 2.0 / Double(W)
+        }
+    }
+    // 2) 未勾：找连续竖直灰边线（空心方框左右边，长约 16pt），成对出现且间距≈boxPx 才算
+    let minRun = max(6, Int(10.0 * pxPerPt))
+    var vCols: [Int] = []
+    x = x0
+    while x <= x1 {
+        var run = 0, maxRun = 0
+        var y = yy0
+        while y <= yy1 {
+            let (r, g, b) = px(x, y)
+            let gray = r >= 125 && r <= 210 && abs(r - g) <= 14 && abs(g - b) <= 14
+            if gray { run += 1; if run > maxRun { maxRun = run } } else { run = 0 }
+            y += 1
+        }
+        if maxRun >= minRun { vCols.append(x) }
+        x += 1
+    }
+    var lineCenters: [Double] = []
+    var grpStart = -1, grpPrev = -1
+    for cx in vCols {
+        if grpStart < 0 { grpStart = cx }
+        else if cx - grpPrev > 3 { lineCenters.append(Double(grpStart + grpPrev) / 2.0); grpStart = cx }
+        grpPrev = cx
+    }
+    if grpStart >= 0 { lineCenters.append(Double(grpStart + grpPrev) / 2.0) }
+    if lineCenters.count >= 2 {
+        for i in 0..<(lineCenters.count - 1) {
+            let span = lineCenters[i + 1] - lineCenters[i]
+            if span >= boxPx * 0.6 && span <= boxPx * 1.45 {
+                return (lineCenters[i] + lineCenters[i + 1]) / 2.0 / Double(W)
+            }
+        }
+    }
+    return nil
+}
+
+func detectCheckboxes(_ path: String, cxNorm: Double, pxPerPt: Double = 2.0, yMin: Double = 0.09, yMax: Double = 0.84) -> [CheckBox] {
     guard let cg = loadCG(path) else { return [] }
     let W = cg.width, H = cg.height
     guard let buf = rgbaBuffer(cg, w: W, h: H) else { return [] }
@@ -1192,17 +1877,20 @@ func detectCheckboxes(_ path: String, cxNorm: Double) -> [CheckBox] {
         return (Int(buf[i]), Int(buf[i + 1]), Int(buf[i + 2]))
     }
     let cx = Int(Double(W) * cxNorm)
-    let band = max(6, Int(Double(W) * 0.0115))
-    let step = max(1, W / 1060)
-    let y0 = Int(Double(H) * 0.10), y1 = Int(Double(H) * 0.82)
+    let band = max(4, Int(10.0 * pxPerPt))
+    let step = max(1, Int(pxPerPt.rounded()))
+    let y0 = max(0, Int(Double(H) * yMin)), y1 = min(H, Int(Double(H) * yMax))
     var blueRows: [Int] = [], grayRows: [Int] = []
     for y in y0..<y1 {
         var blue = 0, gray = 0
         var x = cx - band
         while x <= cx + band {
-            let (r, g, b) = px(x, y)
-            if b > 180 && b - r > 50 { blue += 1 }
-            else if r > 140 && r < 225 && abs(r - g) < 18 && abs(g - b) < 18 { gray += 1 }
+            if x >= 0 && x < W {
+                let (r, g, b) = px(x, y)
+                if b > 180 && b - r > 50 { blue += 1 }
+                // 未勾选框：细灰边框（暗色主题下边框偏暗，约 85~225 灰阶）
+                else if r > 85 && r < 225 && abs(r - g) < 18 && abs(g - b) < 18 { gray += 1 }
+            }
             x += step
         }
         if blue >= 6 { blueRows.append(y) }
@@ -1218,12 +1906,12 @@ func detectCheckboxes(_ path: String, cxNorm: Double) -> [CheckBox] {
         return out
     }
     var boxes: [CheckBox] = []
-    let minH = max(8, Int(Double(H) * 0.010)), maxH = max(16, Int(Double(H) * 0.034))
+    let minH = max(6, Int(9.0 * pxPerPt)), maxH = max(16, Int(22.0 * pxPerPt))
     for (a, b) in runs(blueRows) where (b - a + 1) >= minH && (b - a + 1) <= maxH {
         boxes.append(CheckBox(cy: Double(a + b) / 2.0 / Double(H), checked: true))
     }
     let thin = runs(grayRows).filter { ($0.1 - $0.0 + 1) <= max(3, step * 4) }
-    let minGap = Double(H) * 0.013, maxGap = Double(H) * 0.028
+    let minGap = Double(10.0 * pxPerPt), maxGap = Double(22.0 * pxPerPt)
     var used = Set<Int>()
     for i in 0..<thin.count {
         if used.contains(i) { continue }
@@ -1274,7 +1962,7 @@ func currentChatIs(_ c: Ctx, name: String) -> Bool {
     }
     let shot = "\(c.dataDir)/debug/multi-title.png"
     guard captureWindowPNG(c.win.id, to: shot), let img = NSImage(contentsOfFile: shot), let cg = nsImageToCG(img) else { return false }
-    let items = ocr(cg, region: c.st.headerRect)
+    let items = ocr(cg, region: dynamicHeaderRect(c.win.rect))
     return titleMatches(expected: name, items: items, minScore: c.st.minScore).0
 }
 
@@ -1288,8 +1976,32 @@ func isTimeLikeText(_ s: String) -> Bool {
     return digits.count >= 3 && rest.count == t.count
 }
 
+/// 估算会话区页面底色（16 级 quantize 后的颜色众数），用来区分「真气泡」和「直接落在页面背景上的字」
+/// （水印、时间戳、系统提示底色就是页面底色，不能当消息气泡）
+func chatBgColor(_ buf: [UInt8], _ W: Int, _ H: Int, _ chatRect: [Double]) -> (Int, Int, Int) {
+    let x0 = max(0, Int(chatRect[0] * Double(W))), x1 = min(W, Int((chatRect[0] + chatRect[2]) * Double(W)))
+    let y0 = max(0, Int(chatRect[1] * Double(H))), y1 = min(H, Int((chatRect[1] + chatRect[3]) * Double(H)))
+    guard x1 > x0, y1 > y0 else { return (0, 0, 0) }
+    let stepX = max(1, (x1 - x0) / 48), stepY = max(1, (y1 - y0) / 36)
+    var buckets: [Int: Int] = [:]
+    var y = y0
+    while y < y1 {
+        var x = x0
+        while x < x1 {
+            let i = (y * W + x) * 4
+            let k = ((Int(buf[i]) >> 4) << 8) | ((Int(buf[i + 1]) >> 4) << 4) | (Int(buf[i + 2]) >> 4)
+            buckets[k, default: 0] += 1
+            x += stepX
+        }
+        y += stepY
+    }
+    var bk = 0, bn = 0
+    for (k, n) in buckets where n > bn { bn = n; bk = k }
+    return (((bk >> 8) & 0xF) * 16 + 8, ((bk >> 4) & 0xF) * 16 + 8, (bk & 0xF) * 16 + 8)
+}
+
 /// 判断一行 OCR 文字是否落在「纯色文字气泡」上（真文案），而不是图片/文件卡片里嵌的字：
-/// 取文字行四周的环形带像素，主色桶占比 ≥62% 且主色不是纯白页面背景。
+/// 取文字行四周的环形带像素，主色桶占比 ≥62%，且主色与页面底色明显不同（否则是水印/系统提示）。
 func isBubbleTextLine(_ cg: CGImage, _ chatRect: [Double], _ it: OCRItem) -> Bool {
     let W = cg.width, H = cg.height
     guard let buf = rgbaBuffer(cg, w: W, h: H) else { return false }
@@ -1323,88 +2035,304 @@ func isBubbleTextLine(_ cg: CGImage, _ chatRect: [Double], _ it: OCRItem) -> Boo
     let rr = ((bestKey >> 8) & 0xF) * 16 + 8
     let gg = ((bestKey >> 4) & 0xF) * 16 + 8
     let bb = (bestKey & 0xF) * 16 + 8
+    // 环形带主色 ≈ 页面底色：文字直接浮在页面背景上（水印、时间戳、系统提示），不是消息气泡
+    let bg = chatBgColor(buf, W, H, chatRect)
+    let dbg = sqrt(Double((rr - bg.0) * (rr - bg.0) + (gg - bg.1) * (gg - bg.1) + (bb - bg.2) * (bb - bg.2)))
+    if dbg < 12 { return false }
     let nearWhite = min(rr, min(gg, bb)) >= 236
     let saturated = (max(rr, max(gg, bb)) - min(rr, min(gg, bb))) >= 12
     return !nearWhite || saturated
+}
+
+/// 滚动会话区消息列表（up=true 向上翻，看更早的消息）
+func scrollChatArea(_ chatR: [Double], win: CGRect, up: Bool, events: Int = 5) {
+    let p = screenPoint([chatR[0] + 0.55 * chatR[2], chatR[1] + 0.45 * chatR[3]], win)
+    moveMouse(p)
+    jsleep(50)
+    for _ in 0..<events {
+        if let ev = CGEvent(scrollWheelEvent2Source: hid, units: .line, wheelCount: 1, wheel1: up ? 3 : -3, wheel2: 0, wheel3: 0) {
+            ev.location = p
+            ev.post(tap: .cghidEventTap)
+        }
+        touchOwn()
+        jsleep(28)
+    }
+    touchOwn()
+    jsleep(200)
+}
+
+/// 把会话区消息列表滚到最底部（确保最新消息可见；上一次为露勾选框向上滚过之后可能停在半空）
+func scrollChatToBottom(_ chatR: [Double], win: CGRect, events: Int = 40) {
+    let p = screenPoint([chatR[0] + 0.55 * chatR[2], chatR[1] + 0.45 * chatR[3]], win)
+    moveMouse(p)
+    jsleep(50)
+    for _ in 0..<events {
+        if let ev = CGEvent(scrollWheelEvent2Source: hid, units: .line, wheelCount: 1, wheel1: -3, wheel2: 0, wheel3: 0) {
+            ev.location = p
+            ev.post(tap: .cghidEventTap)
+        }
+        touchOwn()
+        jsleep(16)
+    }
+    touchOwn()
+    jsleep(280)
+}
+
+/// 多选模式下定位「锚点文案」所在的浅蓝气泡：OCR 认出锚点文案行 → 沿文案行左侧气泡内边距的纯填充列向上扫 → 返回气泡顶边/文案行 cy（窗口归一化）。
+/// 用于推算锚点气泡自己的勾选框位置（勾选框在气泡左上角，约顶边下 20pt）。
+/// 文案行可能被 OCR 拆成文字段+URL 段：取最左那段（行首，左侧紧邻气泡内边距）；多列取最高顶边抗水印/字形干扰。
+func anchorBubbleTopNorm(_ cg: CGImage, _ chatR: [Double], anchorNorm: String) -> (top: Double, textCy: Double)? {
+    let W = cg.width, H = cg.height
+    guard let buf = rgbaBuffer(cg, w: W, h: H) else { return nil }
+    let items = ocr(cg, region: chatR)
+    var best: (it: OCRItem, score: Int)? = nil
+    for it in items {
+        let n = normalizeAll(it.text)
+        if n.count < 2 { continue }
+        let l = lcsLen(n, anchorNorm)
+        let need = max(2, min(n.count, anchorNorm.count) * 3 / 5)
+        // 防碎片误配：像链接卡片里的「s.wpt.la」（l=6）、图片里的「扫码抽奖」（l=2）不能当锚点文案行，
+        // 必须覆盖锚点文案实质部分（≥40%），并按最长公共子串优先选真正的文案行
+        let floorNeed = max(3, anchorNorm.count * 2 / 5)
+        guard l >= need, l >= min(floorNeed, anchorNorm.count) else { continue }
+        if best == nil || l > best!.score || (l == best!.score && it.cx < best!.it.cx - 0.01) {
+            best = (it, l)
+        }
+    }
+    guard let b = best?.it else { return nil }
+    let tx0 = Int((chatR[0] + b.x * chatR[2]) * Double(W))
+    let tcy = Int((chatR[1] + (b.y + b.h / 2) * chatR[3]) * Double(H))
+    func isFill(_ x: Int, _ y: Int) -> Bool {
+        guard x >= 0, x < W, y >= 0, y < H else { return false }
+        let i = (y * W + x) * 4
+        let r = Int(buf[i]), g = Int(buf[i + 1]), bl = Int(buf[i + 2])
+        // 自己发的文字消息气泡浅蓝填充 ≈ (207,230,253)
+        let light = abs(r - 207) <= 30 && abs(g - 230) <= 28 && abs(bl - 253) <= 28 && bl >= 220
+        // 多选模式下鼠标停在气泡上（滚轮定位把鼠标移到会话区）时，被自动勾选的文案气泡会变为深蓝高亮
+        // （PNG 里约 (21,48,86)，经 rgbaBuffer 色彩空间转换后约 (9,49,89)）
+        let dark = r >= 5 && r <= 48 && g >= 32 && g <= 72 && bl >= 62 && bl <= 120 && bl - r >= 40 && g - r >= 12 && bl - g >= 20
+        return light || dark
+    }
+    // 文案行左侧/附近找一条「整段都是气泡填充」的竖列（气泡内边距），向上扫到填充结束即为气泡顶边
+    let leftLimit = max(0, Int(chatR[0] * Double(W)) + 2)
+    var bestTop = Int.max
+    var x = max(leftLimit, tx0 - 90)
+    let xEnd = min(W - 2, tx0 + 30)
+    while x <= xEnd {
+        if isFill(x, tcy) {
+            var y = tcy
+            var top = tcy
+            var gap = 0
+            while y > 0 {
+                if isFill(x, y) {
+                    top = y
+                    gap = 0
+                } else {
+                    gap += 1
+                    if gap > 4 { break }
+                }
+                y -= 1
+            }
+            if top < bestTop { bestTop = top }
+        }
+        x += 1
+    }
+    guard bestTop != Int.max else { return nil }
+    return (Double(bestTop) / Double(H), Double(tcy) / Double(H))
 }
 
 /// 圈选素材包：右键最底部气泡 -> 多选 -> 自动勾选到 pickCount 条
 func selectMessagePackage(_ c: Ctx, tag: String, pickCount: Int) -> (ok: Bool, note: String) {
     let st = c.st
     if externalActivity(recentWithin: 0.9) { return (false, "人工正在操作，让路") }
-    let r = st.chatRect
     let before = "\(c.dataDir)/debug/\(tag)-source.png"
+    guard captureWindowPNG(c.win.id, to: before), let img0 = NSImage(contentsOfFile: before), let cg0 = nsImageToCG(img0) else {
+        return (false, "素材群截屏失败")
+    }
+    // 窗口可能被拖大/拖小：从当前截图动态定位会话区，而不是用写死的 chatRect
+    var r = detectChatRect(before, winRect: c.win.rect)
+    let pxPerPt = max(1.0, Double(cg0.width) / max(1.0, Double(c.win.rect.width)))
+    // 先滚到最底部：之前为露出勾选框向上滚过，聊天可能停在上方，不滚回会把较早消息误当最新素材
+    scrollChatToBottom(r, win: c.win.rect)
     guard captureWindowPNG(c.win.id, to: before), let img = NSImage(contentsOfFile: before), let cg = nsImageToCG(img) else {
         return (false, "素材群截屏失败")
     }
+    r = detectChatRect(before, winRect: c.win.rect)
     let items = ocr(cg, region: r)
-    // 优先找「纯色文字气泡」（真正文消息），跳过图片/文件里嵌的促销字、时间戳、系统白底
+    // 只认「纯色文字气泡」（真正文消息），跳过图片/卡片嵌字、时间戳、系统提示、水印；
+    // 不再做「最底部一行字」兜底 —— 卡片/海报里的文字（如「扫二维码」「这也太」）被兜底选中后
+    // 右键进去只能勾到卡片本身，勾不满 pickCount，报错还会误导排查方向。
+    let sysWords = ["以上为", "以下为", "聊天记录", "邀请你", "加入了", "撤回了一条", "拍了拍", "退出了", "移出"]
     var bubblePick: (OCRItem, Double)? = nil
-    var loosePick: (OCRItem, Double)? = nil
     for it in items {
         let winCx = r[0] + it.cx * r[2]
         let winCy = r[1] + it.cy * r[3]
         let n = normalizeAll(it.text)
-        guard winCx > 0.62 && winCy > 0.10 && winCy < 0.84 && n.count >= 2 && it.conf >= 0.20 else { continue }
+        guard winCx > r[0] + 0.35 * r[2] && winCy > r[1] && winCy < r[1] + r[3] && n.count >= 2 && it.conf >= 0.20 else { continue }
         if isTimeLikeText(it.text) { continue }
+        if sysWords.contains(where: { it.text.contains($0) }) { continue }
         if isBubbleTextLine(cg, r, it) {
             if bubblePick == nil || winCy > bubblePick!.1 { bubblePick = (it, winCy) }
-        } else if n.count >= 3 && winCy > 0.15 && it.conf >= 0.45 {
-            if loosePick == nil || winCy > loosePick!.1 { loosePick = (it, winCy) }
         }
     }
-    guard let chosen = bubblePick ?? loosePick else {
-        return (false, "素材群里没找到最新的气泡文字（确认素材已发进该群）")
+    guard let chosen = bubblePick else {
+        return (false, "素材群里没找到最新的文字气泡（确认文案消息已发进该群，且文案最后发）")
     }
     let a = chosen.0
-    let anchorY = chosen.1
-    let anchorKind = bubblePick != nil ? "文字气泡(纯色底)" : "兜底(最底部文字,非纯色底)"
-    if bubblePick == nil { log("  · ⚠ 未识别到纯色文字气泡，使用兜底定位（可能落在图片文字上）") }
+    let anchorKind = "文字气泡(纯色底)"
     let anchorPt = [r[0] + a.cx * r[2], r[1] + a.cy * r[3]]
     log(String(format: "  · 定位%@：%@ @(%.2f, %.2f)", anchorKind, a.text, anchorPt[0], anchorPt[1]))
 
-    var mi: OCRItem? = nil
+    let anchorScreen = screenPoint(anchorPt, c.win.rect)
+    var menuHit: (item: OCRItem, win: WinInfo)? = nil
     for attempt in 0..<3 {
         if externalActivity(recentWithin: 0.8) { key(KEY_ESC); return (false, "人工正在操作，让路") }
-        _ = ensureFrontmost(st); jsleep(200)
-        click(screenPoint(anchorPt, c.win.rect), button: .right, right: true)
-        jsleep(310)
-        mi = findTextInWindow(c.win, text: "多选", dataDir: c.dataDir, tag: tag + "-menu\(attempt)", region: [0.66, 0.10, 0.34, 0.90])
-        if mi != nil { break }
-        key(KEY_ESC); jsleep(200)
+        _ = ensureFrontmost(st); jsleep(180)
+        let beforeIds = Set(wecomWindowsAll(pid: c.win.pid).map { $0.id })
+        click(anchorScreen, button: .right, right: true)
+        jsleep(300)
+        menuHit = findPopupMenuItem(pid: c.win.pid, mainWin: c.win, beforeIds: beforeIds, text: "多选", dataDir: c.dataDir, tag: tag + "-menu\(attempt)")
+        if menuHit != nil { break }
+        key(KEY_ESC); jsleep(220)
     }
-    guard let menuItem = mi else {
+    guard let mh = menuHit else {
         key(KEY_ESC)
-        return (false, "右键菜单没找到「多选」（已重试 3 次）")
+        return (false, "右键菜单没找到「多选」（已重试 3 次；锚点 @(\(String(format: "%.2f, %.2f", anchorPt[0], anchorPt[1]))) 可能不是可操作的消息气泡）")
     }
-    click(screenPoint([menuItem.cx, menuItem.cy], c.win.rect))
+    click(screenPoint([mh.item.cx, mh.item.cy], mh.win.rect))
     jsleep(340)
 
     let s0 = "\(c.dataDir)/debug/\(tag)-multi-0.png"
     _ = captureWindowPNG(c.win.id, to: s0)
-    var boxes = detectCheckboxes(s0, cxNorm: st.multiCheckboxX)
+    let screenH = Double(loadCG(s0)?.height ?? cg0.height)
+    // 勾选框列随窗口宽度变化（固定像素位置，不是固定比例）：从截图自动找；找不到就按「会话区左缘 + 19.5pt」兜底
+    var colX: Double = detectCheckboxColumnX(s0, chatLeft: r[0], pxPerPt: pxPerPt, yMin: r[1], yMax: r[1] + r[3])
+        ?? min(0.70, r[0] + 19.5 / max(1.0, Double(c.win.rect.width)))
+    func detectBoxes(_ path: String) -> [CheckBox] {
+        if let cNew = detectCheckboxColumnX(path, chatLeft: r[0], pxPerPt: pxPerPt, yMin: r[1], yMax: r[1] + r[3]) { colX = cNew }
+        return detectCheckboxes(path, cxNorm: colX, pxPerPt: pxPerPt, yMin: r[1], yMax: r[1] + r[3])
+    }
+    var boxes = detectBoxes(s0)
     var checked = boxes.filter { $0.checked }.count
-    log("  · 多选模式：检测到勾选框 \(boxes.count) 个（已勾 \(checked)），需共 \(pickCount) 条")
-    if checked > pickCount {
-        cancelMultiSelect(c)
-        return (false, "初始已勾数(\(checked))超过 pickCount(\(pickCount))，已退出多选")
+    log(String(format: "  · 多选模式：检测到勾选框 %d 个（已勾 %d），需共 %d 条（勾选列 x=%.3f）", boxes.count, checked, pickCount, colX))
+    // 残留勾选（异常中断后再次进入多选时可能出现）先全部取消，避免把别的消息带入本轮
+    if checked > 0 {
+        for b in boxes.filter({ $0.checked }) {
+            click(screenPoint([colX, b.cy], c.win.rect))
+            jsleep(110)
+        }
+        _ = captureWindowPNG(c.win.id, to: s0)
+        boxes = detectBoxes(s0)
+        checked = boxes.filter { $0.checked }.count
+        log("  · 已清掉初始残留勾选，当前已勾 \(checked) 条")
+        if checked > 0 {
+            cancelMultiSelect(c)
+            return (false, "多选模式初始残留 \(checked) 条已勾选消息，清不掉（截图 \(s0)）")
+        }
     }
-    if boxes.count < pickCount {
-        cancelMultiSelect(c)
-        return (false, "只检测到 \(boxes.count) 个勾选框，少于 pickCount=\(pickCount)（截图：\(s0)）")
+
+    // 锚定「最新文案气泡」自己的勾选框：
+    // 勾选框在气泡左上角（气泡顶边下约 20pt）；气泡较长/窗口较矮时它会被顶出可见区上方，
+    // 画面里只剩后面图片/视频的勾选框。之前「向上滚到出现 N 个勾选框」会滚过头，把更早的历史消息当素材。
+    // 这里每步 OCR 认出锚点文案行 → 向上扫出它所在浅蓝气泡的顶边 → 推算唯一的期望勾选框位置；
+    // 看不到就只向上滚 1 个滚轮事件再试，绝不拿别的勾选框顶替。
+    let anchorNorm = normalizeAll(a.text)
+    let workShot = "\(c.dataDir)/debug/\(tag)-multi-work.png"
+    var anchorBox: CheckBox? = nil
+    var anchorTopNorm = 0.0
+    var scrollUpN = 0
+    for step in 0...8 {
+        guard captureWindowPNG(c.win.id, to: workShot), let cgS = loadCG(workShot) else { break }
+        let curBoxes = detectBoxes(workShot)
+        if let at = anchorBubbleTopNorm(cgS, r, anchorNorm: anchorNorm) {
+            let expected = at.top + 20.0 * pxPerPt / screenH
+            let near = curBoxes.filter { abs($0.cy - expected) <= 6.0 * pxPerPt / screenH && $0.cy > at.top + 10.0 * pxPerPt / screenH }
+            if let hb = near.min(by: { abs($0.cy - expected) < abs($1.cy - expected) }) {
+                anchorBox = hb
+                anchorTopNorm = at.top
+                boxes = curBoxes
+                break
+            }
+        }
+        if step < 8 {
+            scrollChatArea(r, win: c.win.rect, up: true, events: 1)
+            jsleep(230)
+            scrollUpN += 1
+        }
     }
+    guard let anchor = anchorBox else {
+        cancelMultiSelect(c)
+        return (false, "多选模式下没定位到最新文案气泡自己的勾选框（向上滚 \(scrollUpN) 档仍未出现；截图 \(workShot)）")
+    }
+    if scrollUpN > 0 {
+        log(String(format: "  · 文案气泡勾选框被顶出视野，向上滚 %d 档后定位到 @cy=%.3f（气泡顶 y=%.3f）", scrollUpN, anchor.cy, anchorTopNorm))
+    }
+    // 右键「多选」时企业微信会默认把右键的那条（文案气泡）顺手勾上：已勾就不重复点，未勾才点
+    var anchorChecked = boxes.contains(where: { $0.checked && abs($0.cy - anchor.cy) < 0.02 })
+    if anchorChecked {
+        log("  · 文案气泡进入多选时已被自动勾选")
+    } else {
+        if externalActivity(recentWithin: 0.8) { cancelMultiSelect(c); return (false, "勾选时检测到人工操作，让路") }
+        click(screenPoint([colX, anchor.cy], c.win.rect))
+        jsleep(110)
+        _ = captureWindowPNG(c.win.id, to: workShot)
+        boxes = detectBoxes(workShot)
+        anchorChecked = boxes.contains(where: { $0.checked && abs($0.cy - anchor.cy) < 0.02 })
+        if !anchorChecked {
+            // 偶发未响应：原位再点一次
+            click(screenPoint([colX, anchor.cy], c.win.rect))
+            jsleep(140)
+            _ = captureWindowPNG(c.win.id, to: workShot)
+            boxes = detectBoxes(workShot)
+            anchorChecked = boxes.contains(where: { $0.checked && abs($0.cy - anchor.cy) < 0.02 })
+        }
+        if !anchorChecked {
+            let ck = boxes.filter { $0.checked }.count
+            cancelMultiSelect(c)
+            return (false, "点文案气泡勾选框后未变成已勾（当前已勾 \(ck) 条；截图 \(workShot)）")
+        }
+    }
+    checked = boxes.filter { $0.checked }.count
+
+    // 继续勾选锚点之后的 pickCount-1 条（文案下面紧跟的图片/视频素材）：
+    // 只取位于已勾锚点下方的未勾框（更早的历史消息在锚点上方，不碰）；下方当前没有就向下滚一档露出后面的消息。
+    var scrollDownN = 0
     var guardN = 0
     while checked < pickCount && guardN < 30 {
         guardN += 1
-        let unchecked = boxes.filter { !$0.checked }.sorted { abs($0.cy - anchorY) < abs($1.cy - anchorY) }
-        guard let t = unchecked.first else { break }
         if externalActivity(recentWithin: 0.8) { cancelMultiSelect(c); return (false, "勾选时检测到人工操作，让路") }
-        click(screenPoint([st.multiCheckboxX, t.cy], c.win.rect))
-        jsleep(90)
-        let shot = "\(c.dataDir)/debug/\(tag)-multi-\(guardN).png"
-        _ = captureWindowPNG(c.win.id, to: shot)
-        boxes = detectCheckboxes(shot, cxNorm: st.multiCheckboxX)
-        checked = boxes.filter { $0.checked }.count
+        let floorCy = boxes.filter { $0.checked }.map { $0.cy }.min() ?? anchor.cy
+        let cands = boxes.filter { !$0.checked && $0.cy > floorCy + 0.015 }
+        if let t = cands.min(by: { $0.cy < $1.cy }) {
+            click(screenPoint([colX, t.cy], c.win.rect))
+            jsleep(110)
+            let shot = "\(c.dataDir)/debug/\(tag)-multi-\(guardN).png"
+            _ = captureWindowPNG(c.win.id, to: shot)
+            boxes = detectBoxes(shot)
+            let newChecked = boxes.filter { $0.checked }.count
+            if newChecked <= checked {
+                click(screenPoint([colX, t.cy], c.win.rect))
+                jsleep(130)
+                _ = captureWindowPNG(c.win.id, to: shot)
+                boxes = detectBoxes(shot)
+                let c2 = boxes.filter { $0.checked }.count
+                if c2 <= checked {
+                    cancelMultiSelect(c)
+                    return (false, "勾选文案后面第 \(newChecked + 1) 条消息失败（点勾选框未生效；截图 \(shot)）")
+                }
+                checked = c2
+            } else {
+                checked = newChecked
+            }
+        } else if scrollDownN < 4 {
+            scrollChatArea(r, win: c.win.rect, up: false, events: 1)
+            jsleep(230)
+            scrollDownN += 1
+            _ = captureWindowPNG(c.win.id, to: workShot)
+            boxes = detectBoxes(workShot)
+        } else {
+            break
+        }
     }
     if checked != pickCount {
         cancelMultiSelect(c)
@@ -1450,29 +2378,29 @@ func waitUntilScheduled(_ hhmm: String) -> Bool {
 enum RoundStatus { case ok, humanYield, failed }
 
 /// 执行一轮（圈选→转发→弹窗勾选→发送）；失败/人工打断时清理现场，由上层决定让路重试
-func executeMultiRound(_ st: Settings, cur: Ctx, pid: pid_t, chunk: [String], ri: Int, dataDir: String, confirmNeeded: Bool, noSend: Bool, pickCount: Int) -> (status: RoundStatus, note: String) {
+func executeMultiRound(_ st: Settings, cur: Ctx, pid: pid_t, chunk: [String], ri: Int, dataDir: String, confirmNeeded: Bool, noSend: Bool, pickCount: Int) -> (status: RoundStatus, note: String, skipped: [String]) {
     let win = cur.win
     let t0 = Date()
     var excludeMs = 0
 
     if externalActivity(recentWithin: 0.9) {
         log("  · 检测到人工操作，先等停手（最多 \(st.maxIdleWaitMs / 1000)s）…")
-        if !waitUserIdle(maxMs: st.maxIdleWaitMs) { return (.humanYield, "人工占用未停手") }
+        if !waitUserIdle(maxMs: st.maxIdleWaitMs) { return (.humanYield, "人工占用未停手", []) }
     }
     activateWeCom(st)
 
     // 素材群就位
     if !currentChatIs(cur, name: st.multiSourceChat) {
         let r = openChat(cur, name: st.multiSourceChat, debugTag: "multi-src", verify: true)
-        if !r.ok { return (.failed, "打不开素材群「\(st.multiSourceChat)」：\(r.reason)") }
+        if !r.ok { return (.failed, "打不开素材群「\(st.multiSourceChat)」：\(r.reason)", []) }
     }
     log("  · 素材群已就位")
 
     // 圈选消息包
     let pk = selectMessagePackage(cur, tag: "r\(ri + 1)", pickCount: pickCount)
     if !pk.ok {
-        if pk.note.contains("人工") { return (.humanYield, pk.note) }
-        return (.failed, "圈选失败：\(pk.note)")
+        if pk.note.contains("人工") { return (.humanYield, pk.note, []) }
+        return (.failed, "圈选失败：\(pk.note)", [])
     }
     let pickedShot = "\(dataDir)/debug/multi-picked-r\(ri + 1).png"
     _ = captureWindowPNG(cur.win.id, to: pickedShot)
@@ -1486,68 +2414,119 @@ func executeMultiRound(_ st: Settings, cur: Ctx, pid: pid_t, chunk: [String], ri
         excludeMs += Int(Date().timeIntervalSince(tc) * 1000)
         if (line ?? "").trimmingCharacters(in: .whitespaces) != "1" {
             cancelMultiSelect(cur)
-            return (.failed, "__abort__")
+            return (.failed, "__abort__", [])
         }
     }
 
-    // 点「逐条转发」
-    var fwItem: OCRItem? = nil
-    for _ in 0..<2 {
-        if externalActivity(recentWithin: 0.85) { cancelMultiSelect(cur); return (.humanYield, "点逐条转发前检测到人工操作") }
-        fwItem = findTextInWindow(win, text: "逐条转发", dataDir: dataDir, tag: "r\(ri + 1)-fw", region: [0.40, 0.82, 0.50, 0.16])
-        if fwItem != nil { break }
-        jsleep(240)
-    }
-    guard let fw = fwItem else { cancelMultiSelect(cur); return (.failed, "没找到「逐条转发」按钮，已退出多选") }
-    click(screenPoint([fw.cx, fw.cy], win.rect))
+    // 点「逐条转发」：按会话区底部条 OCR，并用子串包围盒点准目标按钮（OCR 可能把「逐条转发 合并转发」并为一行）
+    // 点完若没弹出转发弹窗，重找一次再点（窗口尺寸变化/OCR 偶发抖动时自愈）
+    let fwW = max(1.0, Double(win.rect.width)), fwH = max(1.0, Double(win.rect.height))
+    let fwX0 = max(0.15, (chatLeftPt(win.rect, nil) - 4.0) / fwW)
+    let fwRegion: [Double] = [fwX0, 0.78, max(0.25, 0.985 - fwX0), min(0.21, 170.0 / fwH)]
     var dlg: DialogWin? = nil
-    let tw = Date()
-    while Date().timeIntervalSince(tw) * 1000 < Double(st.multiDialogWaitMs) {
-        sleepMs(100)
-        if let r = forwardDialogWindow(pid: pid, mainId: win.id) { dlg = r; break }
+    var fwNote = ""
+    for fwAttempt in 0..<2 {
+        if stopHeld() { cancelMultiSelect(cur); return (.failed, "__esc__", []) }
+        if externalActivity(recentWithin: 0.85) {
+            log("  · 检测到人工操作，先等停手（最多 \(st.maxIdleWaitMs / 1000)s）…")
+            if !waitUserIdle(maxMs: st.maxIdleWaitMs) { cancelMultiSelect(cur); return (.humanYield, "点逐条转发前检测到人工操作", []) }
+        }
+        var fwItem: OCRItem? = nil
+        for _ in 0..<2 {
+            fwItem = findTextInWindow(win, text: "逐条转发", dataDir: dataDir, tag: "r\(ri + 1)-fw", region: fwRegion)
+            if fwItem != nil { break }
+            jsleep(220)
+        }
+        guard let fw = fwItem else {
+            cancelMultiSelect(cur)
+            return (.failed, "没找到「逐条转发」按钮，已退出多选", [])
+        }
+        log(String(format: "  · 「逐条转发」按钮 @(%.3f, %.3f)", fw.cx, fw.cy))
+        click(screenPoint([fw.cx, fw.cy], win.rect))
+        let tw = Date()
+        while Date().timeIntervalSince(tw) * 1000 < Double(st.multiDialogWaitMs) {
+            sleepMs(100)
+            if let r = forwardDialogWindow(pid: pid, mainId: win.id) { dlg = r; break }
+        }
+        if dlg != nil { break }
+        fwNote = "点击「逐条转发」@(\(String(format: "%.3f, %.3f", fw.cx, fw.cy))) 后未出现转发弹窗"
+        if fwAttempt == 0 { jsleep(220) }
     }
     guard let dw = dlg else {
         key(KEY_ESC); sleepMs(220)
-        if let dd = forwardDialogWindow(pid: pid, mainId: win.id) { dialogCancelButton(dd.rect, dlgId: dd.id); sleepMs(250) }
+        if let dd = forwardDialogWindow(pid: pid, mainId: win.id) { dialogCancelButton(dd.rect, dlgId: dd.id, pid: pid, mainId: win.id, st: st); sleepMs(250) }
         cancelMultiSelect(cur)
-        return (.humanYield, "未出现转发弹窗（可能被人工打断），已清理重来")
+        return (.humanYield, fwNote.isEmpty ? "未出现转发弹窗（可能被人工打断），已清理重来" : fwNote + "（可能被人工打断），已清理重来", [])
     }
-    let d = dw.rect
+    // 等弹窗下滑动画停稳再取坐标（动画中途的 rect 会偏约一行，导致勾错行）
+    let d = settleDialogRect(pid: pid, id: dw.id, fallback: dw.rect)
     let did: Int? = dw.id
-    jsleep(150)
+    jsleep(120)
 
     // 逐群勾选
+    var skipped: [String] = []   // 搜索框词已确认正确、但企业微信明确「没有找到相关结果」的群（不存在/改名/不在群内）
     for (k, g) in chunk.enumerated() {
-        if stopHeld() { dialogCancelButton(d, dlgId: did); jsleep(280); cancelMultiSelect(cur); return (.failed, "__esc__") }
+        if stopHeld() { dialogCancelButton(d, dlgId: did, pid: pid, mainId: win.id, st: st); jsleep(280); cancelMultiSelect(cur); return (.failed, "__esc__", []) }
         if externalActivity(recentWithin: 0.85) {
             log("  · 检测到人工操作，本轮让路：取消弹窗不发送，停手后重来")
-            dialogCancelButton(d, dlgId: did); jsleep(280); cancelMultiSelect(cur)
-            return (.humanYield, "第 \(k + 1) 个群勾选前检测到人工操作")
+            dialogCancelButton(d, dlgId: did, pid: pid, mainId: win.id, st: st); jsleep(280); cancelMultiSelect(cur)
+            return (.humanYield, "第 \(k + 1) 个群勾选前检测到人工操作", [])
         }
-        let r = dialogSelectGroup(g, dlg: d, dlgId: did, st: st, tag: "r\(ri + 1)-\(k + 1)", dataDir: dataDir)
+        let r = dialogSelectGroup(g, dlg: d, dlgId: did, st: st, tag: "r\(ri + 1)-\(k + 1)", dataDir: dataDir, pid: pid)
         if !r.ok {
-            dialogCancelButton(d, dlgId: did); jsleep(280); cancelMultiSelect(cur)
-            return (.failed, "第 \(k + 1) 个群勾选失败：\(g) —— \(r.note)")
+            if r.note.hasPrefix("__notfound__") {
+                let reason = r.note.replacingOccurrences(of: "__notfound__：", with: "")
+                log("  · ⚠ [\(k + 1)/\(chunk.count)] 跳过（搜索无结果）：\(g) —— \(reason)")
+                skipped.append(g)
+                continue
+            }
+            dialogCancelButton(d, dlgId: did, pid: pid, mainId: win.id, st: st); jsleep(280); cancelMultiSelect(cur)
+            if r.note.hasPrefix("__human__") { return (.humanYield, "第 \(k + 1) 个群勾选时检测到人工操作", []) }
+            return (.failed, "第 \(k + 1) 个群勾选失败：\(g) —— \(r.note)", [])
+        }
+        if r.ok && r.note.hasPrefix("__already_checked__") {
+            // 勾选前该结果行已勾 → 本轮某个更短的群名（如「群39」）搜索时首行实际返回了本群（如「群391」），被误勾成了本群
+            let gn = normalizeAll(g)
+            let prefixPrev = chunk.prefix(k).filter { p in
+                !skipped.contains(p) && gn.hasPrefix(normalizeAll(p)) && normalizeAll(p).count < gn.count
+            }.max { normalizeAll($0).count < normalizeAll($1).count }
+            if let p = prefixPrev {
+                skipped.append(p)
+                log("  · ⚠ [\(k + 1)/\(chunk.count)] 「\(g)」的结果行在点击前已是已勾选：说明之前勾选「\(p)」时搜索首行实际返回的是「\(g)」（WeCom 搜索未把精确匹配排第一，群名互为前缀）")
+                log("  ·   → 改记为跳过「\(p)」（若确认该群存在，可用 --only 单独补发）；「\(g)」保持已勾选，不再重复点击")
+                continue
+            }
+            dialogCancelButton(d, dlgId: did, pid: pid, mainId: win.id, st: st); jsleep(280); cancelMultiSelect(cur)
+            return (.failed, "第 \(k + 1) 个群「\(g)」结果行勾选前已勾选，但本轮找不到与之前缀冲突的群，无法判定冲突来源", [])
         }
         log("  · [\(k + 1)/\(chunk.count)] 已勾选：\(g)（\(r.note)）")
+    }
+    let expected = chunk.count - skipped.count
+    if expected == 0 {
+        dialogCancelButton(d, dlgId: did, pid: pid, mainId: win.id, st: st); jsleep(280); cancelMultiSelect(cur)
+        log("  · 本轮 \(chunk.count) 个群全部搜索无结果，已取消弹窗不发送")
+        return (.ok, "0", skipped)
+    }
+    if !skipped.isEmpty {
+        log("  · 本轮跳过 \(skipped.count) 个搜索无结果的群：\(skipped.joined(separator: "、"))；其余 \(expected) 个群继续")
     }
 
     // 数量校验
     if let cnt = dialogSelectedCount(dlg: d, dlgId: did, dataDir: dataDir, tag: "r\(ri + 1)") {
-        log("  · 弹窗显示「已选择 \(cnt) 个聊天」（期望 \(chunk.count)）")
-        if cnt != chunk.count {
-            dialogCancelButton(d, dlgId: did); jsleep(280); cancelMultiSelect(cur)
-            return (.failed, "已选数量不符（\(cnt)≠\(chunk.count)），已取消本轮未发送")
+        log("  · 弹窗显示「已选择 \(cnt) 个聊天」（期望 \(expected)）")
+        if cnt != expected {
+            dialogCancelButton(d, dlgId: did, pid: pid, mainId: win.id, st: st); jsleep(280); cancelMultiSelect(cur)
+            return (.failed, "已选数量不符（\(cnt)≠\(expected)），已取消本轮未发送", [])
         }
     } else {
-        log("  · ⚠ 未能 OCR 到「已选择N个聊天」，按已勾选数量 \(chunk.count) 继续")
+        log("  · ⚠ 未能 OCR 到「已选择N个聊天」，按已勾选数量 \(expected) 继续")
     }
 
     if noSend {
-        dialogCancelButton(d, dlgId: did); jsleep(240); cancelMultiSelect(cur)
+        dialogCancelButton(d, dlgId: did, pid: pid, mainId: win.id, st: st); jsleep(240); cancelMultiSelect(cur)
         let ms = max(0, Int(Date().timeIntervalSince(t0) * 1000) - excludeMs)
         log(String(format: "  · 演练（--no-send）：已走到发送前一步，点取消未发送；本轮有效耗时 %.1fs（按 %.2fs/群 预算 %.1fs）", Double(ms) / 1000, st.avgPerGroupSec, st.avgPerGroupSec * Double(chunk.count)))
-        return (.ok, "rehearsal")
+        return (.ok, "rehearsal", skipped)
     }
 
     // 发送；若弹窗没关再补点一次（纠错）
@@ -1568,11 +2547,11 @@ func executeMultiRound(_ st: Settings, cur: Ctx, pid: pid_t, chunk: [String], ri
         }
     }
     if !closed {
-        dialogCancelButton(d, dlgId: did)
-        return (.failed, "点发送后弹窗未关闭，本轮结果存疑未记入")
+        dialogCancelButton(d, dlgId: did, pid: pid, mainId: win.id, st: st)
+        return (.failed, "点发送后弹窗未关闭，本轮结果存疑未记入", [])
     }
     let activeMs = max(0, Int(Date().timeIntervalSince(t0) * 1000) - excludeMs)
-    return (.ok, String(activeMs))
+    return (.ok, String(activeMs), skipped)
 }
 
 func cmdMulti(_ st: Settings, groupsPath: String, dataDir: String, dry: Bool, yes: Bool, reset: Bool, maxRounds: Int?, perRoundOverride: Int?, atTime: String?, noSend: Bool, onlyRaw: String? = nil, pickOverride: Int? = nil) {
@@ -1585,12 +2564,15 @@ func cmdMulti(_ st: Settings, groupsPath: String, dataDir: String, dry: Bool, ye
     try? FileManager.default.removeItem(atPath: gStopFlagPath)
     let statePath = dataDir + "/multi-state.json"
     var done: [String] = []
+    var skippedGroups: [String] = []   // 搜索确认无结果的群（不存在/已改名/不在群内），续传时不再重试
     if !reset, let d = FileManager.default.contents(atPath: statePath),
        let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any],
        (o["source"] as? String) == st.multiSourceChat, let arr = o["done"] as? [String] {
         done = arr
+        skippedGroups = o["skipped"] as? [String] ?? []
     }
     let doneSet = Set(done)
+    let skippedSet = Set(skippedGroups)
     let basePick = max(1, min(29, pickOverride ?? st.multiPickCount))
     // --only：本次只对指定群做「自定义定向发送」——忽略历史已发进度直接发这些群
     var scopeGroups = groups
@@ -1605,9 +2587,19 @@ func cmdMulti(_ st: Settings, groupsPath: String, dataDir: String, dry: Bool, ye
         if matched.isEmpty { err("--only 没有匹配到名单里的任何群，请先确认群名在 groups.txt 中"); exit(1) }
         scopeGroups = matched
     }
-    let remaining = onlyMode ? scopeGroups : scopeGroups.filter { !doneSet.contains($0) }
+    let pendingCount = onlyMode ? scopeGroups.count : scopeGroups.filter { !doneSet.contains($0) && !skippedSet.contains($0) }.count
+    var remaining = onlyMode ? scopeGroups : scopeGroups.filter { !doneSet.contains($0) && !skippedSet.contains($0) }
+    var rehearsalFallback = false
+    if noSend && !onlyMode && remaining.isEmpty {
+        // 名单已全部发完（或只剩搜索无结果的跳过群）时，演练仍应能执行：
+        // 取名单最前面 perRound 个有效群完整走一遍「圈选→转发弹窗→取消」，不发送、不改进度。
+        remaining = Array(scopeGroups.filter { !skippedSet.contains($0) }.prefix(perRound))
+        rehearsalFallback = !remaining.isEmpty
+        if remaining.isEmpty { rehearsalFallback = false }
+    }
     let chunks: [[String]] = stride(from: 0, to: remaining.count, by: perRound).map { Array(remaining[$0..<min($0 + perRound, remaining.count)]) }
     let doneInList = scopeGroups.filter { doneSet.contains($0) }.count
+    let skippedInList = scopeGroups.filter { skippedSet.contains($0) && !doneSet.contains($0) }.count
     let avgSec = max(0.2, st.avgPerGroupSec)
     let estMin = Double(remaining.count) * avgSec / 60.0
     let riskStatePath = dataDir + "/risk-state.json"
@@ -1620,7 +2612,7 @@ func cmdMulti(_ st: Settings, groupsPath: String, dataDir: String, dry: Bool, ye
     print("""
     ========== 多选转发计划 ==========
     素材群：\(st.multiSourceChat)（素材+文案先发进去，建议文案最后发；脚本自动找最底部气泡）
-    群清单：\(groupsPath) 共 \(scopeGroups.count) 个群\(onlyMode ? "（--only 定向发送）" : "")；已完成 \(doneInList) 个，待发 \(remaining.count) 个
+    群清单：\(groupsPath) 共 \(scopeGroups.count) 个群\(onlyMode ? "（--only 定向发送）" : "")；已完成 \(doneInList) 个，待发 \(pendingCount) 个\(skippedInList > 0 ? "，已跳过 \(skippedInList) 个（搜索无结果）" : "")\(rehearsalFallback ? "；名单已发完，本次演练取名单前 \(remaining.count) 个有效群（不发送、不改进度）" : "")
     打包：每轮圈选 \(basePick) 条消息 -> 逐条转发给 \(perRound) 个群 -> 共 \(chunks.count) 轮
     节奏：平均 \(String(format: "%.2f", avgSec)) 秒/群（待发群预计 \(String(format: "%.1f", estMin)) 分钟）；每步等待随机抖动 \(String(format: "%.2f", gJitMin))~\(String(format: "%.2f", gJitMax)) 倍，偶发停顿
     发送保护：\(st.riskEnabled ? "开" : "关")｜当前等级：\(riskLevelLabel(rk, enabled: st.riskEnabled))｜素材配额：\(st.riskImageQuotaPerHour > 0 ? "\(st.riskImageQuotaPerHour) 群/小时" : "不限")
@@ -1655,6 +2647,7 @@ func cmdMulti(_ st: Settings, groupsPath: String, dataDir: String, dry: Bool, ye
     var failedRound: Int? = nil
     var askedConfirm = false
     var aborted = false
+    var pausedHuman = false
     var haltExit = false
     var totalWallMs = 0
     var totalActiveMs = 0
@@ -1691,14 +2684,20 @@ func cmdMulti(_ st: Settings, groupsPath: String, dataDir: String, dry: Bool, ye
         log("===== 第 \(ri + 1)/\(chunks.count) 轮（\(chunk.count) 个群，预算 \(String(format: "%.1f", Double(targetMs) / 1000))s ≈ 平均 \(String(format: "%.2f", avgSec))s/群）=====")
 
         var ok = false
+        var roundSkipped: [String] = []
         var note = ""
-        var attempt = 0
-        while attempt < 3 {
-            attempt += 1
-            if attempt > 1 { log("  · 第 \(attempt) 次尝试本轮") }
+        var humanYields = 0          // 本轮因人工操作让路的次数（不计失败、不消耗重试次数）
+        let maxHumanYields = 60      // 单轮最大让路次数（每次让路后都会等人工停手，约可覆盖 10~20 分钟人工占用）
+        var pausedByHuman = false
+        roundLoop: while true {
+            if stopHeld() { aborted = true; break }
             if externalActivity(recentWithin: 0.9) {
                 log("  · 检测到人工操作，等待空闲（最多 \(st.maxIdleWaitMs / 1000)s）…")
-                if !waitUserIdle(maxMs: st.maxIdleWaitMs) { note = "人工占用未在等待时间内停手"; break }
+                if !waitUserIdle(maxMs: st.maxIdleWaitMs) {
+                    humanYields += 1
+                    if humanYields >= maxHumanYields { pausedByHuman = true; break }
+                    continue
+                }
             }
             let win = resolveWin(st) ?? c.win
             let cur = Ctx(st: st, win: win, dataDir: dataDir, debug: true)
@@ -1710,17 +2709,28 @@ func cmdMulti(_ st: Settings, groupsPath: String, dataDir: String, dry: Bool, ye
                 askedConfirm = true
                 ok = true
                 note = res.note
+                roundSkipped = res.skipped
+                break roundLoop
             case .humanYield:
-                log("  · 让路：\(res.note)（停手后自动重来本轮）")
+                // 人工让路不算失败：不计入连续失败 / 风险保护，人工停手后自动重新执行本轮
+                humanYields += 1
+                note = res.note.isEmpty ? "人工正在操作" : res.note
+                log("  · 让路（第 \(humanYields) 次）：\(note)（人工停手后自动继续本轮，不计失败）")
+                if humanYields >= maxHumanYields { pausedByHuman = true; break roundLoop }
                 jsleep(900)
                 continue
             case .failed:
                 note = res.note
+                break roundLoop
             }
-            break
         }
 
         if !ok {
+            if pausedByHuman {
+                log("  · ⏸ 本机被人工持续占用（已让路 \(humanYields) 次），本轮未发送、不计失败；停手后重跑同一命令即可续传")
+                pausedHuman = true
+                break
+            }
             if note == "__abort__" { log("已按操作人意思取消，未发送。"); return }
             if note == "__esc__" { log("检测到 Esc，已安全中止。"); aborted = true; break }
             err("  ✗ 第 \(ri + 1) 轮未完成：\(note)")
@@ -1743,16 +2753,28 @@ func cmdMulti(_ st: Settings, groupsPath: String, dataDir: String, dry: Bool, ye
             return
         }
 
+        let sentChunk = chunk.filter { !roundSkipped.contains($0) }
         roundsDone += 1
-        sentGroups += chunk.count
-        done.append(contentsOf: chunk)
-        let stObj: [String: Any] = ["source": st.multiSourceChat, "done": done, "updatedAt": isoNow()]
-        if let dd = try? JSONSerialization.data(withJSONObject: stObj, options: [.prettyPrinted, .sortedKeys]) { try? dd.write(to: URL(fileURLWithPath: statePath)) }
+        sentGroups += sentChunk.count
+        done.append(contentsOf: sentChunk)
+        if !roundSkipped.isEmpty {
+            if noSend {
+                log("  · 演练：本轮搜索确认无结果并跳过的群（未记入进度）：\(roundSkipped.joined(separator: "、"))")
+            } else {
+                let fresh = roundSkipped.filter { !skippedGroups.contains($0) }
+                skippedGroups.append(contentsOf: fresh)
+                log("  · 已把 \(roundSkipped.count) 个搜索无结果的群记入跳过名单（续传不再重试，可用 --only 单独重试）：\(roundSkipped.joined(separator: "、"))")
+            }
+        }
+        if !noSend {
+            let stObj: [String: Any] = ["source": st.multiSourceChat, "done": done, "skipped": skippedGroups, "updatedAt": isoNow()]
+            if let dd = try? JSONSerialization.data(withJSONObject: stObj, options: [.prettyPrinted, .sortedKeys]) { try? dd.write(to: URL(fileURLWithPath: statePath)) }
+        }
         if st.riskEnabled {
             rk.consecutiveFailures = 0
             if roundPickCount > 1 {
                 let now = Date().timeIntervalSince1970
-                rk.imageLog = rk.imageLog.filter { now - $0 < 3600 } + Array(repeating: now, count: chunk.count)
+                rk.imageLog = rk.imageLog.filter { now - $0 < 3600 } + Array(repeating: now, count: sentChunk.count)
             }
             saveRiskState(riskStatePath, rk)
         }
@@ -1769,7 +2791,12 @@ func cmdMulti(_ st: Settings, groupsPath: String, dataDir: String, dry: Bool, ye
         }
         totalActiveMs += activeMs
         totalWallMs += activeMs + padMs
-        log(String(format: "  ✓ 第 %d 轮已发出：%@（有效 %.1fs + 补拍 %.1fs / 预算 %.1fs）", ri + 1, chunk.joined(separator: ", "), Double(activeMs) / 1000, Double(padMs) / 1000, Double(targetMs) / 1000))
+        if sentChunk.isEmpty {
+            log("  ✓ 第 \(ri + 1) 轮：\(chunk.count) 个群全部搜索无结果，未发送（已按跳过处理）")
+        } else {
+            log(String(format: "  ✓ 第 %d 轮已发出：%@（有效 %.1fs + 补拍 %.1fs / 预算 %.1fs）", ri + 1, sentChunk.joined(separator: ", "), Double(activeMs) / 1000, Double(padMs) / 1000, Double(targetMs) / 1000))
+            if !roundSkipped.isEmpty { log("  · 本轮实际发出 \(sentChunk.count) 个群，跳过 \(roundSkipped.count) 个") }
+        }
         if st.riskEnabled && !noSend {
             if let sig = scanRiskSignals(st, win: resolveWin(st) ?? c.win, dataDir: dataDir) {
                 let rr = applyRiskSignal(st, &rk, kind: sig.kind, detail: sig.detail, dataDir: dataDir)
@@ -1780,11 +2807,13 @@ func cmdMulti(_ st: Settings, groupsPath: String, dataDir: String, dry: Bool, ye
         }
     }
 
-    let remain = groups.count - Set(done).filter { groups.contains($0) }.count
+    let finishedSet = Set(done).union(skippedGroups)
+    let remain = groups.count - finishedSet.filter { groups.contains($0) }.count
     let actualAvg = sentGroups > 0 ? Double(totalWallMs) / 1000.0 / Double(sentGroups) : 0
-    log(String(format: "多选转发结束：完成 %d 轮 / 发出 %d 个群 / 剩余 %d 个群；本轮平均 %.2fs/群（设定 %.2fs/群），总耗时 %.1f 分钟%@",
-               roundsDone, sentGroups, remain, actualAvg, avgSec, Double(totalWallMs) / 60000.0,
-               failedRound != nil ? "；第 \(failedRound!) 轮失败中止，重跑同一命令可续传" : (aborted ? "；已按 Esc 中止，可续跑" : "")))
+    let skipNote = skippedGroups.isEmpty ? "" : "；跳过 \(skippedGroups.filter { groups.contains($0) }.count) 个搜索无结果的群"
+    log(String(format: "多选转发结束：完成 %d 轮 / 发出 %d 个群 / 剩余 %d 个群%@；本轮平均 %.2fs/群（设定 %.2fs/群），总耗时 %.1f 分钟%@",
+               roundsDone, sentGroups, remain, skipNote, actualAvg, avgSec, Double(totalWallMs) / 60000.0,
+               pausedHuman ? "；因人工持续占用暂停（未发送、不计失败），停手后重跑同一命令可续传" : (failedRound != nil ? "；第 \(failedRound!) 轮失败中止，重跑同一命令可续传" : (aborted ? "；已按 Esc 中止，可续跑" : ""))))
     if haltExit { exit(5) }
     if failedRound != nil { exit(4) }
 }
@@ -1991,13 +3020,17 @@ func tailFile(_ path: String, _ n: Int) -> String {
 
 func daemonStatusObj(_ st: Settings, groupsPath: String, dataDir: String) -> [String: Any] {
     let groups = readGroups(groupsPath)
-    var doneCount = 0
+    var doneSet = Set<String>()
+    var skippedSet = Set<String>()
     if let d = FileManager.default.contents(atPath: dataDir + "/multi-state.json"),
        let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any],
        (o["source"] as? String) == st.multiSourceChat, let arr = o["done"] as? [String] {
-        let ds = Set(arr)
-        doneCount = groups.filter { ds.contains($0) }.count
+        doneSet = Set(arr)
+        skippedSet = Set(o["skipped"] as? [String] ?? [])
     }
+    let doneCount = groups.filter { doneSet.contains($0) }.count
+    let skippedCount = groups.filter { skippedSet.contains($0) && !doneSet.contains($0) }.count
+    let pendingCount = groups.filter { !doneSet.contains($0) && !skippedSet.contains($0) }.count
     let rk = loadRiskState(dataDir + "/risk-state.json")
     let logTail = gTaskLogPath.isEmpty ? "" : tailFile(gTaskLogPath, 8)
     var dm: [String: Any] = ["running": gDaemonRunning, "pid": Int(gChildPid), "startedAt": gStartedAt, "args": gTaskArgs, "lastLog": gTaskLogPath, "logTail": logTail]
@@ -2009,7 +3042,7 @@ func daemonStatusObj(_ st: Settings, groupsPath: String, dataDir: String) -> [St
         "now": isoNow(),
         "host": Host.current().localizedName ?? "",
         "daemon": dm,
-        "progress": ["total": groups.count, "done": doneCount, "pending": groups.count - doneCount],
+        "progress": ["total": groups.count, "done": doneCount, "skipped": skippedCount, "pending": pendingCount],
         "risk": ["enabled": st.riskEnabled, "level": rk.level, "lastSignal": rk.lastSignal, "consecutiveFailures": rk.consecutiveFailures, "imageLastHour": rollingImageCount(rk)],
         "update": gUpdateInfo ?? cachedUpdateInfo(dataDir) ?? ["available": false, "current": KQ_VERSION],
         "stats": ["enabled": st.statsEnabled, "configured": !st.statsEndpoint.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty],
@@ -2226,11 +3259,16 @@ func updateConfigFile(_ body: [String: Any]) -> Bool {
 func previewObj(_ st: Settings, groupsPath: String, dataDir: String) -> [String: Any] {
     let groups = readGroups(groupsPath)
     var done: [String] = []
+    var skipped: [String] = []
     if let d = FileManager.default.contents(atPath: dataDir + "/multi-state.json"),
        let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any],
-       (o["source"] as? String) == st.multiSourceChat, let arr = o["done"] as? [String] { done = arr }
+       (o["source"] as? String) == st.multiSourceChat, let arr = o["done"] as? [String] {
+        done = arr
+        skipped = o["skipped"] as? [String] ?? []
+    }
     let ds = Set(done)
-    let pending = groups.filter { !ds.contains($0) }
+    let sk = Set(skipped)
+    let pending = groups.filter { !ds.contains($0) && !sk.contains($0) }
     let per = max(1, st.multiPerRound)
     let rounds = (pending.count + per - 1) / per
     let rk = loadRiskState(dataDir + "/risk-state.json")
@@ -2239,6 +3277,7 @@ func previewObj(_ st: Settings, groupsPath: String, dataDir: String) -> [String:
         "ok": true,
         "total": groups.count,
         "done": groups.filter { ds.contains($0) }.count,
+        "skipped": groups.filter { sk.contains($0) && !ds.contains($0) }.count,
         "pending": pending.count,
         "perRound": per,
         "rounds": rounds,
@@ -2355,16 +3394,13 @@ func handleDaemonConn(_ cfd: Int32, st: Settings, groupsPath: String, dataDir: S
     switch (req.method, req.path) {
     case ("GET", "/status"):
         var obj = daemonStatusObj(stNow, groupsPath: groupsPath, dataDir: dataDir)
-        var perm: [String: Any] = ["ax": AXIsProcessTrusted()]
-        if let app = runningWeCom(stNow.bundleId), let win = wecomWindow(pid: app.processIdentifier) {
+        // 注意：这里必须用「不弹窗」的 CGPreflightScreenCaptureAccess 预检。
+        // 以前这里真截一张图验证权限，进程没录屏权限时每次 /status 轮询都会触发一次系统授权弹窗（网页开着就一直弹）。
+        var perm: [String: Any] = ["ax": AXIsProcessTrusted(), "screen": CGPreflightScreenCaptureAccess()]
+        if let app = runningWeCom(stNow.bundleId), wecomWindow(pid: app.processIdentifier) != nil {
             perm["wecom"] = true
-            let tmp = dataDir + "/debug/_perm_check.png"
-            ensureDataDir(dataDir)
-            perm["screen"] = captureWindowPNG(win.id, to: tmp)
-            try? FileManager.default.removeItem(atPath: tmp)
         } else {
             perm["wecom"] = false
-            perm["screen"] = false
         }
         obj["perm"] = perm
         sendJSON(cfd, 200, obj)
@@ -2638,6 +3674,64 @@ case "bubbletest":
             let winCx = r[0] + it.cx * r[2]; let winCy = r[1] + it.cy * r[3]
             print(String(format: "cy=%.3f cx=%.3f conf=%.2f bubble=%@ time=%@ | %@", winCy, winCx, it.conf, isBubbleTextLine(cg, r, it) ? "Y" : "N", isTimeLikeText(it.text) ? "Y" : "N", it.text))
         }
+    }
+
+case "menutest":
+    // 调试：menutest -c config.json 0.55 0.42 [--click]
+    // 在企微主窗口归一化坐标 (nx, ny) 处右键，找独立弹出的菜单窗口并 OCR 找「多选」；加 --click 会点进去再退出（不发送）
+    let st = Settings(json: FileManager.default.fileExists(atPath: cfgPath) ? loadJSON(cfgPath) : [:])
+    let pos = positional(removing: ["menutest", "-c", "--config", "--data"])
+    guard pos.count >= 2, let nx = Double(pos[0]), let ny = Double(pos[1]), let win = resolveWin(st) else { err("用法：wcbot menutest -c config.json <nx> <ny> [--click]"); exit(1) }
+    let dataDir = argValue(["--data"]) ?? "data"
+    ensureDataDir(dataDir)
+    let app = runningWeCom(st.bundleId)
+    if let a = app { a.activate(options: []) }
+    sleepMs(350)
+    let pt = screenPoint([nx, ny], win.rect)
+    let beforeIds = Set(wecomWindowsAll(pid: win.pid).map { $0.id })
+    click(pt, button: .right, right: true)
+    sleepMs(300)
+    for w in wecomWindowsAll(pid: win.pid) where w.id != win.id && !beforeIds.contains(w.id) {
+        print(String(format: "新弹出窗口 id=%d rect=(%.0f,%.0f,%.0f,%.0f)", w.id, w.rect.minX, w.rect.minY, w.rect.width, w.rect.height))
+    }
+    if let hit = findPopupMenuItem(pid: win.pid, mainWin: win, beforeIds: beforeIds, text: "多选", dataDir: dataDir, tag: "menutest") {
+        print(String(format: "命中「多选」：菜单窗口 %dx%d @(%.0f,%.0f)，菜单内归一化坐标 (%.3f, %.3f)，屏幕坐标 (%.0f, %.0f)",
+                     Int(hit.win.rect.width), Int(hit.win.rect.height), hit.win.rect.minX, hit.win.rect.minY, hit.item.cx, hit.item.cy,
+                     hit.win.rect.minX + hit.item.cx * hit.win.rect.width, hit.win.rect.minY + hit.item.cy * hit.win.rect.height))
+        if hasFlag(["--click"]) {
+            click(screenPoint([hit.item.cx, hit.item.cy], hit.win.rect))
+            sleepMs(450)
+            let shot = "\(dataDir)/debug/menutest-after.png"
+            _ = captureWindowPNG(win.id, to: shot)
+            print("已点击多选，截图：\(shot)")
+            var bs = detectCheckboxes(shot, cxNorm: st.multiCheckboxX)
+            for b in bs { print(String(format: "  box cy=%.3f checked=%@", b.cy, b.checked ? "Y" : "N")) }
+            if let fw = findTextInWindow(win, text: "逐条转发", dataDir: dataDir, tag: "menutest-fw", region: [0.40, 0.82, 0.50, 0.16]) {
+                print(String(format: "工具条「逐条转发」定位：@(%.3f, %.3f)", fw.cx, fw.cy))
+            } else {
+                print("工具条未找到「逐条转发」")
+            }
+            // 点一下已勾选框 → 取消勾选，验证「未勾选框」样式也能被识别
+            if let b0 = bs.first(where: { $0.checked }) {
+                click(screenPoint([st.multiCheckboxX, b0.cy], win.rect))
+                sleepMs(350)
+                let shot2 = "\(dataDir)/debug/menutest-unchecked.png"
+                _ = captureWindowPNG(win.id, to: shot2)
+                bs = detectCheckboxes(shot2, cxNorm: st.multiCheckboxX)
+                print("取消勾选后识别到 \(bs.count) 个勾选框：")
+                for b in bs { print(String(format: "  box cy=%.3f checked=%@", b.cy, b.checked ? "Y" : "N")) }
+            }
+            let c = Ctx(st: st, win: win, dataDir: dataDir, debug: true)
+            cancelMultiSelect(c)
+            sleepMs(250)
+            _ = captureWindowPNG(win.id, to: "\(dataDir)/debug/menutest-exit.png")
+            print("已退出多选（截图 \(dataDir)/debug/menutest-exit.png）")
+        } else {
+            key(KEY_ESC)
+        }
+    } else {
+        print("未找到「多选」菜单项（或右键处无菜单）")
+        key(KEY_ESC)
     }
 
 case "daemon":
