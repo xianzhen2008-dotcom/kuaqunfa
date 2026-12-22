@@ -3114,6 +3114,26 @@ func daemonStartTask(_ st: Settings, groupsPath: String, dataDir: String, body: 
     if st.riskEnabled, loadRiskState(dataDir + "/risk-state.json").level == "halt" {
         return (409, ["ok": false, "error": "发送保护已暂停：先人工核对账号，再 POST /risk_reset 解除"])
     }
+    // 开始前先做环境预检：权限缺失或企微主窗口不可见时直接明确报错，
+    // 避免「任务秒退/页面看起来没反应」——以前是把子进程拉起来后立刻 exit(1)，用户只看到没动静。
+    let isDry = body["dry"] as? Bool == true
+    if !isDry {
+        let axOK = AXIsProcessTrusted()
+        let screenOK = CGPreflightScreenCaptureAccess()
+        if !axOK || !screenOK {
+            var miss: [String] = []
+            if !axOK { miss.append("设备控制和数据访问（辅助功能）") }
+            if !screenOK { miss.append("录屏与系统录音（屏幕录制）") }
+            return (409, ["ok": false, "error": "无法开始：发送机缺少「\(miss.joined(separator: "、"))」授权。请到 系统设置 → 隐私与安全性 中把 bin/wcbot（或运行它的终端）勾选/添加后重试；授权后如仍提示，请重启控制服务（launchctl kickstart -k gui/\(getuid())/com.wcbot.daemon）"])
+        }
+        let wecomVisible: Bool = {
+            guard let app = runningWeCom(st.bundleId) else { return false }
+            return wecomWindow(pid: app.processIdentifier) != nil
+        }()
+        if !wecomVisible {
+            return (409, ["ok": false, "error": "无法开始：未找到企业微信主窗口。请确认企业微信已登录且主窗口没有最小化/隐藏，然后重试"])
+        }
+    }
     var args = ["multi", "-c", gDaemonCfgPath, "-g", groupsPath, "--data", dataDir]
     if let at = body["at"] as? String, !at.isEmpty { args += ["--at", at] }
     if let v = body["rounds"] as? NSNumber { args += ["--rounds", "\(v.intValue)"] }
