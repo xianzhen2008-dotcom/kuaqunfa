@@ -64,6 +64,8 @@ mkdir -p "${ROOT}/bin" "${ROOT}/data/logs"
 if [ ! -x "${BIN}" ] || [ "${ROOT}/main.swift" -nt "${BIN}" ]; then
   if ! command -v swiftc >/dev/null 2>&1; then say "✗ 未找到 swiftc，请先安装 Xcode Command Line Tools：xcode-select --install"; exit 1; fi
   swiftc -O "${ROOT}/main.swift" -o "${BIN}" || { say "✗ 编译失败"; exit 1; }
+  xattr -c "${BIN}" 2>/dev/null || true
+  codesign --force --sign - "${BIN}" >/dev/null 2>&1 || true
 fi
 say "✓ ${BIN}"
 
