@@ -298,9 +298,9 @@ var S = {
 };
 function $(id){ return document.getElementById(id); }
 function esc(s){ return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
-function toast(msg, ok){
+function toast(msg, ok, ms){
   var t=$('toast'); t.textContent=msg; t.style.background = ok===false ? '#b91c1c' : '#0f172a';
-  t.classList.add('show'); clearTimeout(toast._t); toast._t=setTimeout(function(){ t.classList.remove('show'); }, 2600);
+  t.classList.add('show'); clearTimeout(toast._t); toast._t=setTimeout(function(){ t.classList.remove('show'); }, ms||2600);
 }
 function defaultBase(){ return (location.protocol==='http:'||location.protocol==='https:') ? location.origin : 'http://127.0.0.1:18900'; }
 function fmtTime(ts){ if(!ts) return '-'; var d=new Date(ts*1000); function p(n){return n<10?'0'+n:''+n;} return p(d.getHours())+':'+p(d.getMinutes())+':'+p(d.getSeconds()); }
@@ -323,6 +323,7 @@ function api(path, body, raw){
 function refreshAll(){
   return api('/status').then(function(st){
     S.status=st;
+    if(S.wasRunning===undefined) S.wasRunning=!!(st.daemon && st.daemon.running);
     return Promise.all([api('/config'), api('/groups'), api('/log?n=60')]);
   }).then(function(arr){
     S.config=arr[0].config; S.groups=arr[1]; S.log=arr[2].log||'';
@@ -337,6 +338,12 @@ function refreshAll(){
 function poll(){
   if(!S.token || document.hidden) return;
   api('/status').then(function(st){
+    if(S.wasRunning && st.daemon && !st.daemon.running && st.daemon.lastExit && st.daemon.lastExit!==0){
+      var a=String(st.daemon.logTail||'').split('\n').filter(Boolean);
+      var lastLine=a.length?a[a.length-1]:'';
+      toast('任务未能完成：'+(lastLine||('退出码 '+st.daemon.lastExit)), false, 6000);
+    }
+    S.wasRunning=!!(st.daemon && st.daemon.running);
     S.status=st;
     if(S.rehearsal.active && st.daemon && !st.daemon.running){ api('/log?n=200').then(function(l){ S.log=l.log||S.log; finishRehearsal(); }); }
     if(S.tab==='logs' || S.tab==='dash'){ api('/log?n=120').then(function(l){ S.log=l.log||''; var e=$('dashLog'), f=$('fullLog'); if(e) e.textContent=tail(S.log,12); if(f) f.textContent=tail(S.log,200); }); }
@@ -613,7 +620,13 @@ function viewDash(){
   var pct = pg.total>0 ? Math.round(pg.done*100/pg.total) : 0;
   var remainingMin = (pg.pending||0) * (cfg.avgPerGroupSec||2.25) / 60;
   var running = !!d.running;
-  var h='<div class="grid2">';
+  var pm=st.perm||{};
+  var h='';
+  if(!(pm.ax && pm.screen && pm.wecom)){
+    var miss=[]; if(!pm.ax) miss.push('辅助功能授权'); if(!pm.screen) miss.push('屏幕录制授权'); if(!pm.wecom) miss.push('企业微信主窗口');
+    h+='<div class="notice warn" style="margin-bottom:14px"><b>环境未就绪：</b>'+miss.join('、')+' 未通过，任务无法开始。请到发送机「系统设置 → 隐私与安全性」给 <b>bin/wcbot</b> 勾选/添加两项授权，并保持企业微信主窗口打开；完成后页面会自动重新检测。</div>';
+  }
+  h+='<div class="grid2">';
   h+='<div class="card"><div class="between"><div><h2>发送进度</h2><p class="desc">每轮自动圈选一组素材并转发给 '+esc(cfg.perRound||9)+' 个群，全部完成后自动结束。</p></div>'
     +'<span class="tag '+(running?'warn':'ok')+'">'+(running?'任务运行中':'当前空闲')+'</span></div>'
     +'<div class="big-num">'+pg.done+'<small>/ '+pg.total+' 个群</small></div>'
@@ -918,6 +931,16 @@ function closeConfirm(){ $('confirm').classList.add('hidden'); S.confirmCb=null;
 
 function bindDash(){
   on('btnStart','click',function(){
+    var pm=(S.status&&S.status.perm)||{};
+    if(!(pm.ax && pm.screen && pm.wecom)){
+      var miss=[]; if(!pm.ax) miss.push('设备控制和数据访问（辅助功能）授权'); if(!pm.screen) miss.push('录屏与系统录音（屏幕录制）授权'); if(!pm.wecom) miss.push('企业微信主窗口');
+      confirmModal('环境尚未就绪，无法开始',
+        '<p>当前检测到 <b>'+miss.join('、')+'</b> 未就绪，所以任务无法开始。</p>'
+        +'<p>请到发送机的 <b>系统设置 → 隐私与安全性</b>：在「设备控制和数据访问」和「录屏与系统录音」里勾选/添加 <b>bin/wcbot</b>（或运行它的终端）；并确认企业微信已登录、主窗口没有最小化。完成后点下方按钮重新检测。</p>'
+        +'<p class="hint">小提示：控制台是经后台服务启动任务的，后台服务也必须拿到这两项授权（只给浏览器授权不算）。</p>',
+        '重新检测', function(){ closeConfirm(); refreshAll().then(function(){ render(); var q=(S.status&&S.status.perm)||{}; if(q.ax&&q.screen&&q.wecom){ toast('环境已就绪，可以开始了'); } else { toast('仍未就绪：请确认已在系统设置中授权', false, 5000); } }).catch(function(e){ toast(e.message,false,4000); }); });
+      return;
+    }
     var pg=(S.status&&S.status.progress)||{}, pending=pg.pending||0, total=pg.total||0;
     var src=esc((S.config&&S.config.sourceChat)||'未设置'), per=esc((S.config&&S.config.perRound)||9);
     if(pending>0){
