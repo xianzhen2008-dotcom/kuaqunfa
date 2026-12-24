@@ -89,6 +89,8 @@ git clone https://github.com/xianzhen2008-dotcom/kuaqunfa.git && cd kuaqunfa && 
 | `kqf status` | 运行状态：任务、进度、授权自检、发送保护、Web 地址 |
 | `kqf start` / `kqf stop` / `kqf restart` | 启停 / 重启后台常驻服务 |
 | `kqf token` | 查看访问令牌（远程连接 Web 用） |
+| `kqf remote [status]` | 查看远程访问信息：当前监听地址、局域网/Tailscale 地址、令牌、Tailscale 是否已连接 |
+| `kqf remote setup-tailscale` | 跨网络远程访问引导：检查/安装 Tailscale、等待 100.x 地址、把访问范围设为 `auto` 并打印连接地址与令牌 |
 | `kqf logs [n]` | 查看最近任务日志（默认 40 行） |
 | `kqf check` | 检查环境与系统授权（设备控制和数据访问（辅助功能） / 录屏与系统录音（屏幕录制） / 企业微信） |
 | `kqf update` | 拉取最新代码、重新编译并重启服务 |
@@ -109,6 +111,18 @@ git clone https://github.com/xianzhen2008-dotcom/kuaqunfa.git && cd kuaqunfa && 
 | 超大请求/路径穿越 | 请求体上限 2MB；`/shot` 与 `/log?task=` 仅允许白名单文件名，拒绝 `..` 与 `/` |
 | 接口越权操作 | 配置接口只接受白名单字段（素材群/节奏/保护参数），不能改令牌、不能执行任意命令；令牌轮换 = 改 `config.json → daemon.token` 后重启服务（`launchctl kickstart -k gui/$(id -u)/com.wcbot.daemon`） |
 | 页面被误暴露 | `GET /` 只返回静态 HTML（不含任何数据/令牌），所有数据接口仍需令牌；令牌只保存在自己浏览器 localStorage |
+
+## 远程访问配置（v1.4.0）：控制台「远程访问」页 + 跨网络用 Tailscale
+
+之前远程配置散落在配置文件、命令行和部署文档里，控制台里既看不到当前地址也没有操作入口。v1.4.0 把它收进控制台左侧 **「远程访问」** 页（工作区分组内），一页完成「看状态 → 拿地址和令牌 → 切访问范围 → 按引导配跨网络」：
+
+- **访问状态一眼看清**：顶部结论条直接说明当前谁能连进来（「已通过 Tailscale 提供访问」「当前仅局域网可访问，不在同一网络还连不上」「当前仅本机可访问」等），下面逐行列出 **Tailscale 地址 / 局域网地址 / 本机地址 / 访问令牌**，每行可一键复制，另有「复制远程连接信息」（地址 + 令牌 + 用法一句话，直接发给控制机粘贴）。
+- **访问范围（绑定）可切换**：四张卡片「自动（推荐） / 仅 Tailscale / 仅局域网 / 仅本机」，当前项带「当前」徽标；未检测到对应地址时禁用并标注原因（「需先连接 Tailscale」「未检测到局域网」）。点击后经确认弹窗提示「服务约 1 秒后自动重启、本页会短暂断开」，随后自动等待服务恢复并刷新状态。底层调用 `POST /remote/bind`，写入 `config.json → daemon.bind` 并 `launchctl kickstart -k` 重启 LaunchAgent。
+- **跨网络引导内置在页面里**：三步说明（发送机与控制机都安装 Tailscale 并登录同一账号 → 回本页刷新确认 Tailscale 地址出现、访问范围保持「自动」或选「仅 Tailscale」 → 控制机浏览器打开 `http://100.x.x.x:端口/` 并粘贴访问令牌），带 Tailscale 连接状态徽标（已连接/未连接/未安装）、备用命令 `kqf remote setup-tailscale` 与「连不上？按顺序排查」折叠说明。
+- **装机向导也带上了**：`scripts/install.sh` 新增「远程访问配置（跨网络使用）」步骤，直接调用 `kqf remote setup-tailscale`，无需事后手工翻文档。
+- **入口不再难找**：控制台新手引导页底部、欢迎页「远程连接」卡片、部署指南「两台机器分工 / 远程访问卡片 / 安全表 / 常见问题」均增加了指向「远程访问」页的入口或说明。
+- **接口**：`GET /remote` 返回 `{bindSetting, listening, port, urls:{loopback,lan,tailscale,listening}, tailscale:{installed,ip,connected}, token}`；`POST /remote/bind` 请求体 `{"mode":"auto|tailscale|lan|loopback"}`，成功返回 `{ok:true, bind, restarting:true, note}`，未检测到对应地址返回 409，非法 mode 返回 400。两个接口都需要 `X-Token`。
+- **说明**：绑定非 `auto` 的具体 IP 是静态的，换 Wi-Fi / Tailscale 重新分配地址后可能与新环境不符；日常建议保持 `auto`，它会按「Tailscale 优先 → 局域网私有 IP → 127.0.0.1」自动选择。切换访问范围后如果当前页面用旧地址打开会断开，需按页面提示改用新地址重新打开并输入令牌。
 
 ## 首次使用体验：本机免密 + 欢迎引导（v1.2.0）
 
@@ -136,7 +150,7 @@ git clone https://github.com/xianzhen2008-dotcom/kuaqunfa.git && cd kuaqunfa && 
 ## Web 控制台（快群发界面）
 
 - 打开方式：终端执行 `kqf web`（本机浏览器自动免密进入）；或浏览器访问 `http://发送机IP:18900/`；首次进入输入访问令牌（`config.json → daemon.token`），令牌保存在浏览器本地。
-- 页面结构：左侧导航「开始 · 新手引导 / 工作区 · 控制台、群名单、参数设置、运行日志 / 部署 · 部署指南」，顶栏实时显示「空闲/运行中」与发送保护状态。
+- 页面结构：左侧导航「开始 · 新手引导 / 工作区 · 控制台、群名单、参数设置、远程访问、运行日志 / 部署 · 部署指南」，顶栏实时显示「空闲/运行中」与发送保护状态。
 - **新手引导 6 步**（每步自动检测完成状态，当前步骤才展开操作）：
   1. 连接发送机（自动完成，显示发送机名与地址）
   2. 环境自检：企业微信运行、设备控制和数据访问（辅助功能）授权、录屏与系统录音（屏幕录制）授权三项实时徽章 + 未通过时的授权指引与「重新检测」
@@ -147,6 +161,7 @@ git clone https://github.com/xianzhen2008-dotcom/kuaqunfa.git && cd kuaqunfa && 
 - **控制台**：发送进度条（已发/总数/百分比/预计剩余）、开始发送（弹窗确认摘要）、预演、演练、停止、定时发送（时间选择）、发送保护状态卡（等级/最近提示/连续异常/近1小时带素材数，暂停时一键「已核实，恢复发送」）、最近运行日志。
 - **群名单**：在线编辑/导入 txt、统计已发与剩余、清空发送进度（不动名单与配置）。
 - **参数设置**：素材群、每轮群数、平均节奏（实时显示名单预计耗时）、圈选条数、随机波动范围、发送保护（开关、每小时带素材群数上限、连续异常阈值、触发后暂停秒数、自动恢复小时、提示词列表）。
+- **远程访问**：当前访问状态结论、Tailscale / 局域网 / 本机地址与访问令牌（可显示、复制）、一键复制远程连接信息、访问范围四选一切换（自动 / 仅 Tailscale / 仅局域网 / 仅本机）、跨网络 Tailscale 三步图文引导与排查说明。
 - **运行日志**：最近任务明细自动刷新，支持复制。
 - **部署指南**：图文步骤、常见问题表、可一键复制给第三方 Agent 的部署说明段落、合规使用提示。
 - 界面文件：`web/index.html`（单文件、无外部依赖、离线可用，由 daemon 在 `GET /` 直接提供，页面本身不含数据；所有接口仍需 `X-Token`）。
@@ -166,6 +181,8 @@ git clone https://github.com/xianzhen2008-dotcom/kuaqunfa.git && cd kuaqunfa && 
 | GET | `/status` | 任务状态 + 进度 + 保护状态 + `perm:{ax,screen,wecom}` + `version` |
 | POST | `/local_login` | **本机免密**：仅当来源 IP 为回环或服务监听地址时返回令牌，其他来源 403 |
 | POST | `/update_check` / GET `/update` | 立即检查更新 / 读取缓存的更新与公告信息 |
+| GET | `/remote` | 远程访问信息：`{bindSetting, listening, port, urls:{loopback,lan,tailscale,listening}, tailscale:{installed,ip,connected}, token}` |
+| POST | `/remote/bind` | 切换访问范围：`{"mode":"auto|tailscale|lan|loopback"}`；写 `daemon.bind` 并约 1 秒后自动重启服务；未检测到对应地址 409，非法值 400 |
 | GET | `/health` | 公开存活探针（无令牌）：`{ok,service,version,now}` |
 | GET | `/api` | 公开接口文档 JSON（给第三方 Agent 自发现用） |
 | GET | `/tasks` | 历史任务日志列表（最近 20 个，标注当前） |
@@ -199,7 +216,7 @@ git clone https://github.com/xianzhen2008-dotcom/kuaqunfa.git && cd kuaqunfa && 
 # 需要原始 JSON 加 --json（给脚本/看板用）
 ```
 
-- **发送机 HTTP 接口**（`curl -H "X-Token: <TOKEN>"`）：`GET /status`、`GET /log?n=40`、`POST /start`（JSON：`{"at":"22:30","rounds":1,"perRound":9,"yes":true,"dry":false,"noSend":false,"reset":false}`）、`POST /stop`、`POST /risk_reset`。无/错 Token 一律 401；`bind` 默认 `0.0.0.0`（局域网用），更安全可改 `127.0.0.1` 走 SSH 隧道，或装 Tailscale 只在虚拟网内用。**不要把这个端口映射到公网**。
+- **发送机 HTTP 接口**（`curl -H "X-Token: <TOKEN>"`）：`GET /status`、`GET /log?n=40`、`POST /start`（JSON：`{"at":"22:30","rounds":1,"perRound":9,"yes":true,"dry":false,"noSend":false,"reset":false}`）、`POST /stop`、`POST /risk_reset`、`GET /remote`、`POST /remote/bind`。无/错 Token 一律 401；`daemon.bind` 默认 `auto`（优先 Tailscale 地址 → 局域网私有 IP → `127.0.0.1`，拒绝 `0.0.0.0` 与公网 IP），可在控制台「远程访问」页直接切换。**不要把这个端口映射到公网**。
 - **24 小时息屏运行要点**：① 系统设置 → 锁定屏幕：关闭「进入睡眠或屏幕保护后要求输入密码」（否则息屏=锁屏，合成键鼠送不到界面）；② 允许屏幕 1 分钟熄灭（`pmset displaysleep 1`），系统永不休眠（`sleep 0`）；③ 任务期间脚本自带 `caffeinate -i` 防睡；④ LaunchAgent 开机/崩溃自拉起，但重启后需已登录（企微登录态 + 用户会话还在；开了 FileVault/未自动登录则要人工登录一次）；⑤ 发送机别装自动锁屏/勿扰勿扰无关，保持企微窗口可见（不要最小化）。`wcbot check` 可随时验证设备控制和数据访问（辅助功能）权限和企微窗口状态。
 - **关于「自动获得权限」**：macOS 的设备控制和数据访问（辅助功能）/录屏与系统录音（屏幕录制）属 TCC 隐私授权，**任何脚本都不能自动勾选**（也不是脚本该绕的东西）；`install.sh` 能做的是打开对应设置页、给出要拖入的精确路径、循环自检直到通过。要真正无人值守批量化，正规做法是用企业 MDM 的 PPPC 配置描述文件下发权限（需公司 IT 配合）。
 - **GitHub 打包发布清单**（已就绪）：`.gitignore` 已排除 `config.json`、`groups.txt`、`message.json`、`data/`、日志与本地编译产物（**内含 token/群名单/消息记录/客户数据，绝不能提交**）；仓库保留 `main.swift`、`bin` 构建脚本、`config.example.json`、`message.example.json`、`groups.example.txt`、`menu.sh`、`scripts/install.sh`、`scripts/uninstall.sh`、README 即可。他人 clone 后：`bash scripts/install.sh` 一步完成编译+配置+权限引导+常驻服务。发布前建议 `git init && git add . && git status` 核对无敏感文件，再决定是否加 LICENSE；另外在 README 顶部保留合规提示：本工具是 UI 自动化脚本，可能违反企业微信服务协议并有封号风险，仅限自有账号测试/研究，使用后果自负。

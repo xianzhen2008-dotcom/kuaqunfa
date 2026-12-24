@@ -176,7 +176,30 @@ pre.log{background:#0b1220;color:#d5e2f7;border-radius:12px;padding:14px 16px;fo
 .ann-bar b{margin-right:6px}
 .steps-mini{margin:8px 0 0;padding-left:18px;color:var(--ink2);font-size:13.5px;line-height:1.9}
 
+/* ---------- 远程访问 ---------- */
+.net-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}
+.net-opt{position:relative;border:1px solid var(--line);border-radius:12px;padding:12px 14px;background:#fff;cursor:pointer;text-align:left;font-family:inherit;transition:.15s;color:var(--ink)}
+.net-opt:hover{border-color:#c9d3e3;background:#fafbfd}
+.net-opt.active{border-color:var(--brand);background:var(--brand-soft);box-shadow:0 0 0 1px var(--brand) inset}
+.net-opt.active b{color:var(--brand2)}
+.net-opt b{display:flex;align-items:center;gap:8px;font-size:14px;font-weight:700}
+.net-opt .d{display:block;font-size:12.5px;color:var(--muted);margin-top:5px;line-height:1.6;padding-right:8px}
+.net-opt .tag{position:absolute;right:10px;top:12px}
+.net-opt:disabled{opacity:.55;cursor:not-allowed}
+.url-row{display:flex;align-items:center;gap:10px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;margin-top:8px;flex-wrap:wrap;background:#fff}
+.url-row.featured{border-color:var(--brand-line);background:linear-gradient(180deg,#f6faff,#fff)}
+.url-row.off{background:#fafbfd;color:var(--muted)}
+.url-row .lbl{font-size:12.5px;color:var(--muted);font-weight:600;width:126px;flex:none}
+.url-row .u{flex:1;min-width:180px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:13px;word-break:break-all;color:var(--ink)}
+.url-row.off .u{color:var(--muted)}
+.howto{margin:6px 0 0;padding:0;list-style:none}
+.howto li{display:flex;gap:12px;padding:12px 0;border-bottom:1px dashed var(--line);font-size:13.5px;line-height:1.75;color:var(--ink2)}
+.howto li:last-child{border-bottom:none;padding-bottom:0}
+.howto .n{width:24px;height:24px;border-radius:50%;background:var(--brand-soft);color:var(--brand2);border:1px solid var(--brand-line);display:flex;align-items:center;justify-content:center;font-size:12.5px;font-weight:700;flex:none;margin-top:1px}
+.howto b{color:var(--ink)}
+
 @media (max-width:980px){
+  .net-grid{grid-template-columns:1fr}
   .side{width:78px;padding:16px 8px}
   .brand>div:last-child,.side-tag,.nav-title,.nav a span,.side-foot .foot-text{display:none}
   .nav a{justify-content:center;padding:11px 0}
@@ -219,8 +242,10 @@ pre.log{background:#0b1220;color:#d5e2f7;border-radius:12px;padding:14px 16px;fo
           <input type="password" id="cToken" placeholder="daemon.token">
           <button class="btn w-full" id="cBtn" style="margin-top:12px">连接发送机</button>
           <div class="field-err" id="cErr"></div>
+          <details class="w-more"><summary>不在同一 Wi-Fi / 跨网络怎么连？</summary>
+            <div>两台机器都安装 <b>Tailscale</b> 并用同一账号登录，发送机在控制台左侧 <b>「远程访问」</b> 页把访问范围设为「自动」或「仅 Tailscale」，这里改填 Tailscale 地址 <span class="mono">http://100.x.x.x:端口</span> 即可。发送机终端也可执行 <span class="mono">kqf remote setup-tailscale</span> 一键完成。</div></details>
           <details class="w-more"><summary>令牌在哪里？</summary>
-            <div>在发送机终端运行 <span class="mono">kqf token</span> 查看，或读取 <span class="mono">config.json → daemon.token</span>。</div></details>
+            <div>在发送机终端运行 <span class="mono">kqf token</span> 查看，或读取 <span class="mono">config.json → daemon.token</span>；登录发送机控制台后，左侧「远程访问」页也可以直接显示和复制。</div></details>
         </div>
       </div>
     </div>
@@ -276,13 +301,14 @@ var ICONS = {
   check:'<path d="M5 12.5l4.5 4.5L19 7.5"/>',
   alert:'<path d="M12 3l9.5 17h-19z"/><path d="M12 10v4M12 17v.5"/>',
   clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/>',
-  shield:'<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M8.5 12l2.5 2.5 4.5-5"/>'
+  shield:'<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M8.5 12l2.5 2.5 4.5-5"/>',
+  globe:'<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.8 2.8 2.8 15.2 0 18M12 3c-2.8 2.8-2.8 15.2 0 18"/>'
 };
 function ic(n, cls){ return '<svg viewBox="0 0 24 24"'+(cls?' class="'+cls+'"':'')+'>'+(ICONS[n]||'')+'</svg>'; }
 
 var NAVS = [
   {group:'开始', items:[{id:'home', label:'新手引导', icon:'home'}]},
-  {group:'工作区', items:[{id:'dash', label:'控制台', icon:'dash'},{id:'groups', label:'群名单', icon:'list'},{id:'settings', label:'参数设置', icon:'sliders'},{id:'logs', label:'运行日志', icon:'term'}]},
+  {group:'工作区', items:[{id:'dash', label:'控制台', icon:'dash'},{id:'groups', label:'群名单', icon:'list'},{id:'settings', label:'参数设置', icon:'sliders'},{id:'remote', label:'远程访问', icon:'globe'},{id:'logs', label:'运行日志', icon:'term'}]},
   {group:'部署', items:[{id:'deploy', label:'部署指南', icon:'book'}]}
 ];
 
@@ -290,6 +316,7 @@ var S = {
   base: localStorage.getItem('kq_base') || '',
   token: localStorage.getItem('kq_token') || '',
   status:null, config:null, groups:null, log:'', preview:null,
+  remote:null, remoteLoading:false, remoteErr:'', remoteShowToken:false,
   tab:'', atTime:'', confirmCb:null, modalOk:null,
   rehearsal:{active:false, finished:false, exit:null, log:'', shotOk:false, shotTs:0},
   previewDone: localStorage.getItem('kq_preview_done')==='1',
@@ -480,10 +507,10 @@ function renderNav(){
   });
   $('nav').innerHTML=h;
   Array.prototype.forEach.call($('nav').querySelectorAll('a'),function(a){
-    a.onclick=function(){ S.tab=a.getAttribute('data-tab'); S.previewError=''; render(); };
+    a.onclick=function(){ S.tab=a.getAttribute('data-tab'); S.previewError=''; render(); if(S.tab==='remote') ensureRemote(true); };
   });
 }
-var TITLES={home:['新手引导','按步骤完成首次配置，大约 3 分钟'],dash:['控制台','查看进度、开始或停止发送'],groups:['群名单','管理要发送的客户群列表'],settings:['参数设置','素材群、发送节奏与发送保护'],logs:['运行日志','最近一次任务的执行明细'],deploy:['部署指南','发送机部署、控制机使用与 Agent 说明']};
+var TITLES={home:['新手引导','按步骤完成首次配置，大约 3 分钟'],dash:['控制台','查看进度、开始或停止发送'],groups:['群名单','管理要发送的客户群列表'],settings:['参数设置','素材群、发送节奏与发送保护'],remote:['远程访问','用另一台电脑或手机控制发送机：局域网直连，跨网络用 Tailscale'],logs:['运行日志','最近一次任务的执行明细'],deploy:['部署指南','发送机部署、控制机使用与 Agent 说明']};
 function wizardProgress(){
   var st=S.status||{}, cfg=S.config||{}, g=S.groups||{};
   var permOk = !!(st.perm && st.perm.ax && st.perm.screen && st.perm.wecom);
@@ -510,6 +537,7 @@ function render(){
   else if(S.tab==='dash') v.innerHTML=viewDash();
   else if(S.tab==='groups') v.innerHTML=viewGroups();
   else if(S.tab==='settings') v.innerHTML=viewSettings();
+  else if(S.tab==='remote') v.innerHTML=viewRemote();
   else if(S.tab==='logs') v.innerHTML=viewLogs();
   else if(S.tab==='deploy') v.innerHTML=viewDeploy();
   bindView();
@@ -517,7 +545,7 @@ function render(){
 function softRender(){
   // 状态变化时：对可交互表单类页面跳过（避免打断输入）
   var ae=document.activeElement;
-  if(S.tab==='settings' || S.tab==='groups' || S.tab==='deploy'){ return; }
+  if(S.tab==='settings' || S.tab==='groups' || S.tab==='deploy' || S.tab==='remote'){ return; }
   if(ae && (ae.tagName==='INPUT'||ae.tagName==='TEXTAREA') && S.tab==='home'){ /* allow */ }
   render();
 }
@@ -595,7 +623,7 @@ function viewHome(){
   }
   h+=stepCard(5, steps, cur, r.finished ? '演练通过' : '演练一轮，确认圈选正确', '', d6);
   h+='</div>';
-  h+='<div class="hint" style="text-align:center;margin-top:6px">小提示：每一步完成后会自动标记为「已完成」，随时可点左侧「控制台」查看进度或开始发送。</div>';
+  h+='<div class="hint" style="text-align:center;margin-top:6px">小提示：每一步完成后会自动标记为「已完成」，随时可点左侧「控制台」查看进度或开始发送。<br>需要从另一台电脑或手机控制发送机？打开左侧 <a style="color:var(--brand2);cursor:pointer" data-goto="remote">远程访问</a>：查看/复制访问地址与令牌，跨网络可用 Tailscale 一键配置。</div>';
   return h;
 }
 function stepCard(i, steps, cur, doneSummary, desc, inner){
@@ -737,6 +765,107 @@ function viewSettings(){
   return h;
 }
 
+// ---------- 视图：远程访问 ----------
+function hostOfUrl(u){ var m=String(u||'').match(/^https?:\/\/([^\/:]+)/); return m?m[1]:''; }
+function viewRemote(){
+  var h='';
+  if(!S.remote){
+    h+='<div class="card"><h2>远程访问</h2><p class="desc">正在读取发送机的监听地址、访问令牌与 Tailscale 状态。</p>';
+    if(S.remoteErr){
+      h+='<div class="notice warn">读取失败：'+esc(S.remoteErr)+'</div><button class="btn sm" id="btnRemoteReload">重新读取</button>';
+    } else {
+      h+='<div class="hint">读取中…</div>';
+    }
+    return h+'</div>';
+  }
+  var r=S.remote||{}, ts=r.tailscale||{}, urls=r.urls||{};
+  var bind=r.bindSetting||'auto', listen=r.listening||'', port=r.port||18900;
+  var lanUrl=urls.lan||'', tsUrl=urls.tailscale||'', loUrl=urls.loopback||('http://127.0.0.1:'+port+'/');
+  var lanHost=hostOfUrl(lanUrl), tsHost=hostOfUrl(tsUrl);
+  var cur=''; // 当前生效的访问范围
+  if(bind==='auto') cur='auto';
+  else if(bind==='127.0.0.1'||bind==='localhost') cur='loopback';
+  else if(tsHost && bind===tsHost) cur='tailscale';
+  else if(lanHost && bind===lanHost) cur='lan';
+  else if(bind) cur='custom';
+
+  // 状态结论
+  var stCls='notice info', stText='';
+  if(cur==='auto'){
+    if(tsHost) stText='<b>已通过 Tailscale 提供访问。</b>服务只监听 Tailscale 地址 <span class="mono">'+esc(tsHost)+'</span>：同一 Tailscale 网络里的设备（无论在哪）都能访问，普通局域网和公网都连不上。';
+    else if(lanHost) stText='<b>当前仅局域网可访问。</b>服务监听局域网地址 <span class="mono">'+esc(lanHost)+'</span>：同一 Wi-Fi / 内网的设备可以访问；<b>不在同一网络时还连不上</b>，请按下方「跨网络远程控制」安装并登录 Tailscale，再回来刷新即可。';
+    else stText='<b>当前仅本机可访问。</b>没有检测到局域网或 Tailscale 地址，服务只在 <span class="mono">127.0.0.1</span> 上监听。请检查 Wi-Fi 是否连接，或安装 Tailscale 后刷新。';
+  } else if(cur==='loopback'){
+    stText='<b>当前仅本机可访问（最安全）。</b>服务只监听 <span class="mono">127.0.0.1</span>，其他电脑和手机都无法连接。需要远程控制时，请把下方访问范围改为「自动（推荐）」或「仅 Tailscale」。';
+  } else if(cur==='tailscale'){
+    stText='<b>当前仅 Tailscale 可访问。</b>服务只监听 <span class="mono">'+esc(tsHost||bind)+'</span>，只有同一 Tailscale 账号下的设备能打开控制台。';
+  } else if(cur==='lan'){
+    stText='<b>当前仅局域网可访问。</b>服务只监听 <span class="mono">'+esc(lanHost||bind)+'</span>，同一 Wi-Fi / 内网的设备可以访问，跨网络无法连接。';
+  } else {
+    stCls='notice warn';
+    stText='<b>未识别当前监听地址。</b>配置值为 <span class="mono">'+esc(bind||'(空)')+'</span>'+(listen?'，当前监听 <span class="mono">'+esc(listen)+'</span>':'')+'。可在下方重新选择访问范围。';
+  }
+  if(bind==='auto' && listen && !tsHost && !lanHost && listen!=='127.0.0.1'){ stCls='notice warn'; }
+
+  // 发给控制机的连接信息：优先 Tailscale，其次局域网
+
+  h+='<div class="card"><div class="between"><div><h2>远程访问</h2><p class="desc" style="margin-bottom:0">在另一台电脑或手机上打开下面的地址，输入访问令牌，就能像在本机一样查看进度、开始/停止与改设置。</p></div>'
+    +'<button class="btn sm" id="btnRemoteReload">'+ic('refresh')+'刷新状态</button></div>'
+    +'<div class="'+stCls+'" style="margin-top:14px">'+stText+'</div>';
+
+  // 地址行
+  h+='<div style="margin-top:12px">';
+  if(tsUrl) h+='<div class="url-row featured"><span class="lbl">Tailscale 地址</span><span class="u">'+esc(tsUrl)+'</span><span class="tag ok">跨网络</span><button class="btn sm" data-copy="'+esc(tsUrl)+'" data-copy-msg="地址已复制">复制</button><button class="btn sm" data-open="'+esc(tsUrl)+'">打开</button></div>';
+  else h+='<div class="url-row off"><span class="lbl">Tailscale 地址</span><span class="u">未检测到'+(ts.installed?'（已安装 Tailscale，但尚未登录/连接）':'（未安装 Tailscale）')+'</span><span class="tag warn">跨网络需要</span></div>';
+  if(lanUrl) h+='<div class="url-row'+(cur==='lan'||(cur==='auto'&&!tsHost)?' featured':'')+'"><span class="lbl">局域网地址</span><span class="u">'+esc(lanUrl)+'</span><span class="tag" style="background:#eef2f7;color:#334155">同一 Wi-Fi</span><button class="btn sm" data-copy="'+esc(lanUrl)+'" data-copy-msg="地址已复制">复制</button><button class="btn sm" data-open="'+esc(lanUrl)+'">打开</button></div>';
+  else h+='<div class="url-row off"><span class="lbl">局域网地址</span><span class="u">未检测到局域网地址</span></div>';
+  h+='<div class="url-row"><span class="lbl">本机地址</span><span class="u">'+esc(loUrl)+'</span><span class="tag" style="background:#eef2f7;color:#334155">仅发送机自己</span></div>';
+
+  // 令牌行
+  var tk=r.token||S.token||'';
+  h+='<div class="url-row"><span class="lbl">访问令牌</span><span class="u" id="remoteTokenText">'+(S.remoteShowToken?esc(tk):'••••••••••••••••••••••••')+'</span>'
+    +'<button class="btn sm" id="btnRemoteTokenToggle">'+(S.remoteShowToken?'隐藏':'显示')+'</button>'
+    +'<button class="btn sm" data-copy="'+esc(tk)+'" data-copy-msg="访问令牌已复制">复制</button></div>';
+  h+='<div class="row" style="margin-top:12px"><button class="btn primary sm" id="btnRemoteCopyInfo">复制远程连接信息</button><span class="hint">包含访问地址与令牌，只发给自己的控制机，不要发到群里或公开仓库。</span></div>';
+  h+='</div></div>';
+
+  // 访问范围
+  function opt(mode, title, desc, disabled, extraTag){
+    var active = cur===mode;
+    return '<button class="net-opt'+(active?' active':'')+'" data-bind="'+mode+'"'+(disabled?' disabled':'')+'>'
+      +'<b>'+title+'</b>'
+      +(active?'<span class="tag ok">当前</span>':(extraTag?'<span class="tag warn">'+extraTag+'</span>':''))
+      +'<span class="d">'+desc+'</span></button>';
+  }
+  h+='<div class="card"><h2>访问范围</h2><p class="desc">决定后台服务监听哪个地址，也就是「哪些设备能连到控制台」。切换后服务约 1 秒自动重启，本页会短暂断开，稍等几秒会自动恢复。</p>'
+    +'<div class="net-grid">'
+    +opt('auto','自动（推荐）','优先使用 Tailscale 地址（装了并连上时），其次局域网地址，最后仅本机。换网络环境不用手动改。',false,'')
+    +opt('tailscale','仅 Tailscale','只监听 Tailscale 虚拟网地址（100.x），同一 Tailscale 账号下的设备才能连，最安全，适合跨网络远程控制。',!tsHost, tsHost?'':'需先连接 Tailscale')
+    +opt('lan','仅局域网','只监听局域网私有 IP（192.168.x / 10.x），同一 Wi-Fi 或公司内网的电脑可访问，跨网络不可用。',!lanHost, lanHost?'':'未检测到局域网')
+    +opt('loopback','仅本机','只监听 127.0.0.1，其他设备完全无法连接。只在这台发送机上用控制台时可选。',false,'')
+    +'</div>'
+    +'<div class="hint">当前配置：<span class="mono">daemon.bind = '+esc(bind)+'</span>'+(listen?'，实际监听 <span class="mono">'+esc(listen)+':'+esc(port)+'</span>':'')+'。若切换后的范围不包含你当前打开本页的地址（例如从局域网切到「仅 Tailscale」），本页会断开，请改用新的地址重新打开。</div></div>';
+
+  // 跨网络引导
+  h+='<div class="card" style="border-color:#cdddfb"><div class="between"><div><h2>跨网络远程控制（不在同一 Wi-Fi）</h2><p class="desc" style="margin-bottom:0">出门在外、在家控制发送机时使用。推荐 <b>Tailscale</b>：免费、点对点加密，发送机不需要公网 IP，也不需要在路由器上开端口。</p></div>'
+    +'<span class="tag '+(tsHost?'ok':'warn')+'">'+(tsHost?'Tailscale 已连接':'Tailscale 未连接')+'</span></div>'
+    +'<ol class="howto" style="margin-top:10px">'
+    +'<li><span class="n">1</span><div><b>两台机器都装 Tailscale 并登录同一账号。</b><br>发送机和用来控制的电脑（手机也可以）分别在 <span class="mono">https://tailscale.com/download</span> 下载安装，或在 Mac App Store 搜索 Tailscale，打开后用同一个账号登录并连接。'
+    +(ts.installed?'<br><span class="hint">发送机已检测到 Tailscale'+(tsHost?'，当前地址 '+esc(tsHost):'，但还没连接或没登录，请打开 Tailscale App 完成连接')+'。</span>':'<br><span class="hint">发送机当前未检测到 Tailscale。</span>')+'</div></li>'
+    +'<li><span class="n">2</span><div><b>确认发送机的 Tailscale 地址已出现。</b><br>连接后回到本页点右上角「刷新状态」，上方「Tailscale 地址」会显示为 <span class="mono">http://100.x.x.x:'+esc(port)+'/</span>。访问范围保持「自动（推荐）」即可，也可以点「仅 Tailscale」更严格。<br><span class="hint">也可以在发送机终端执行 <span class="mono">kqf remote setup-tailscale</span>，一条命令完成检查、切换与信息打印；<span class="mono">kqf remote status</span> 可随时查看。</span></div></li>'
+    +'<li><span class="n">3</span><div><b>在控制机打开 Tailscale 地址并输入令牌。</b><br>浏览器打开上面的 <span class="mono">http://100.x.x.x:'+esc(port)+'/</span>，在欢迎页「远程连接」里粘贴本页的访问令牌，点「连接发送机」即可进入控制台。之后可在控制机浏览器里打开同一地址，随时查看进度、开始或停止。</div></li>'
+    +'</ol>'
+    +'<div class="notice gray" style="margin-top:12px"><b>安全说明：</b>服务默认只监听 Tailscale 或局域网私有地址，对 <span class="mono">0.0.0.0</span> 和公网 IP 直接拒绝启动，不需要也不要在路由器上做端口映射；令牌错误 5 次/分钟会封禁 2 分钟；可选用 <span class="mono">bash scripts/firewall.sh on</span> 再加一层系统防火墙只放行本机、私有网段与 Tailscale。</div>'
+    +'<details style="margin-top:10px"><summary style="cursor:pointer;font-size:13px;color:var(--brand2);font-weight:600">连不上？按顺序排查</summary><div class="hint" style="line-height:1.9">'
+    +'1. 发送机上执行 <span class="mono">kqf status</span>，确认后台服务在运行；没运行就执行 <span class="mono">kqf start</span>。<br>'
+    +'2. 控制机上 ping 一下发送机的 Tailscale 地址（<span class="mono">100.x.x.x</span>），能通说明 Tailscale 正常；检查两台机器是否登录了同一个 Tailscale 账号。<br>'
+    +'3. 确认访问范围不是「仅本机」，且没有把服务改到另一个网络对应的地址。<br>'
+    +'4. 提示令牌不正确：点本页「显示」核对令牌，或销毁令牌后重新连接（更换令牌可在发送机重新运行 <span class="mono">bash scripts/install.sh</span>）。<br>'
+    +'5. 端口不是默认值时，请以本页显示的实际端口为准。</div></details></div>';
+
+  return h;
+}
+
 // ---------- 视图：日志 ----------
 function viewLogs(){
   var d=(S.status&&S.status.daemon)||{};
@@ -762,6 +891,7 @@ function viewDeploy(){
 '   - 引导把 <项目>/bin/wcbot 加入 系统设置→隐私与安全性→设备控制和数据访问（辅助功能）、录屏与系统录音（屏幕录制）（需人工点确认）',
 '   - 写入 ~/Library/LaunchAgents/com.wcbot.daemon.plist（RunAtLoad+KeepAlive，常驻）',
 '   - 询问是否设置 pmset：系统不休眠、屏幕 1 分钟熄灭（需 sudo）',
+'   - 询问是否配置远程访问：跨网络使用会引导安装/登录 Tailscale，并把 daemon.bind 设为 auto（优先监听 Tailscale 地址，其次局域网私有 IP）',
 '   - 端口被占用时：WCBOT_PORT=28901 bash scripts/install.sh',
 '3. 读取令牌：python3 -c "import json;print(json.load(open(\'config.json\'))[\'daemon\'][\'token\'])"',
 '4. 验证：curl -s -H "X-Token: $TOKEN" http://127.0.0.1:18900/status',
@@ -782,11 +912,14 @@ function viewDeploy(){
 '- POST /stop                       安全停止（当前步骤收尾，不发半截）',
 '- POST /risk_reset                 人工核实无异常后解除「已暂停待处理」；完整列表随时 GET /api 获取',
 '- POST /reset_progress             清空发送进度（非运行中可用）',
+'- GET  /remote                     远程访问信息：{bindSetting,listening,port,urls:{loopback,lan,tailscale,listening},tailscale:{installed,ip,connected},token}',
+'- POST /remote/bind                {"mode":"auto|tailscale|lan|loopback"} 切换访问范围并自动重启后台服务约 1 秒；未检测到对应地址返回 409',
 '- GET  /shot?name=multi-picked-r1.png   查看演练/圈选截图（仅 data/debug 下 png）',
 '',
 '## 使用流程',
 '1. 人工在企业微信的「素材群」先发好本轮素材与文案（顺序任意，脚本自动识别纯色文字气泡为文案）',
-'2. 运行 kqf web（本机自动免密打开控制台；远程用 http://<发送机IP>:<端口>/ + kqf token 查看令牌）→ 按「新手引导」6 步走完',
+'2. 运行 kqf web（本机自动免密打开控制台；远程用 http://<发送机IP>:<端口>/ + kqf token 查看令牌；控制台左侧「远程访问」页可查看/复制地址与令牌并切换访问范围）→ 按「新手引导」6 步走完',
+'   跨网络（不在同一 Wi-Fi）：发送机与控制机都安装 Tailscale 并登录同一账号 → 发送机执行 kqf remote setup-tailscale（或控制台「远程访问」页刷新并确认 Tailscale 地址出现）→ 控制机打开 http://<Tailscale地址>:<端口>/',
 '3. 控制台点「预演计划」核对轮次 → 点「开始发送」（或设定时时间）',
 '4. 运行中可在「运行日志」看每轮勾选与发送记录；需要停止点「停止」',
 '5. 出现「已暂停待处理」：人工检查企业微信界面与账号后，在控制台点「已核实，恢复发送」',
@@ -808,13 +941,19 @@ function viewDeploy(){
   h+='<div class="grid2"><div class="card"><h2>两台机器分工</h2><div class="kv" style="grid-template-columns:80px 1fr">'
     +'<b>发送机</b><span>只跑企业微信 + 快群发后台服务，不碰键鼠。负责：打开素材群 → 自动圈选文案与素材 → 逐条转发 → 核对弹窗数量 → 发送 → 记录进度。</span>'
     +'<b>控制机</b><span>浏览器打开 <span class="mono">http://发送机IP:18900/</span>，输入令牌即可查看进度、开始/停止、改设置；也可用 <span class="mono">./bin/wcbot remote -H IP:18900 -t 令牌 status</span> 等命令。</span>'
-    +'<b>网络</b><span>仅需局域网互通（或同一个 Tailscale 网络）。<b>不要把端口映射到公网。</b></span></div></div>'
+    +'<b>网络</b><span>同一 Wi-Fi 直接走局域网；不在同一网络（在家/外出）用同一个 Tailscale 网络。<b>不要把端口映射到公网。</b> <button class="btn sm" data-goto="remote" style="margin-left:4px">打开远程访问配置</button></span></div></div>'
     +'<div class="card"><h2>三步完成发送机部署</h2><div style="font-size:13.5px;line-height:1.9">'
     +'<div><b>1.</b> 准备一台 Mac，登录企业微信，主窗口保持打开不最小化。</div>'
     +'<div><b>2.</b> 终端执行一键安装：<div class="mono" style="background:#0b1220;color:#d5e2f7;border-radius:8px;padding:8px 10px;margin:6px 0">git clone https://github.com/xianzhen2008-dotcom/kuaqunfa.git &amp;&amp; cd kuaqunfa &amp;&amp; bash scripts/install.sh</div>自动编译、生成令牌、引导系统授权、安装常驻服务并注册 <span class="mono">kqf</span> 命令。</div>'
     +'<div><b>3.</b> 运行 <span class="mono">kqf web</span> 打开控制台（本机自动免密）→ 按「新手引导」走完 6 步即可开始。</div>'
-    +'<div class="hint">常用命令：<span class="mono">kqf</span> 菜单 · <span class="mono">kqf web</span> 网页面板 · <span class="mono">kqf status</span> 状态 · <span class="mono">kqf token</span> 远程令牌 · <span class="mono">kqf help</span> 全部命令。端口被占用会自动换空闲端口（默认 18900 起）。</div>'
+    +'<div class="hint">常用命令：<span class="mono">kqf</span> 菜单 · <span class="mono">kqf web</span> 网页面板 · <span class="mono">kqf status</span> 状态 · <span class="mono">kqf token</span> 远程令牌 · <span class="mono">kqf remote</span> 远程访问 · <span class="mono">kqf help</span> 全部命令。端口被占用会自动换空闲端口（默认 18900 起）。</div>'
     +'</div></div></div>';
+
+  h+='<div class="card" style="border-color:#cdddfb"><div class="between"><div><h2>远程访问：局域网直连 / 跨网络用 Tailscale</h2><p class="desc" style="margin-bottom:0">登录控制台后，左侧 <b>「远程访问」</b> 页可以查看并一键复制访问地址与令牌、切换访问范围（自动 / 仅 Tailscale / 仅局域网 / 仅本机）、查看 Tailscale 连接状态，并附带跨网络配置的分步引导。</p></div><button class="btn primary sm" data-goto="remote">打开远程访问</button></div>'
+    +'<div class="net-grid" style="margin-top:14px">'
+    +'<div class="stat-box"><div style="font-weight:700;font-size:14px;margin-bottom:6px">场景 A · 同一 Wi-Fi / 公司内网</div><div class="hint" style="line-height:1.9;margin-top:0">控制机浏览器打开 <span class="mono">http://发送机局域网IP:18900/</span>，在欢迎页「远程连接」填入地址与令牌（也可以直接打开发送机上的「远程访问」页复制连接信息）。</div></div>'
+    +'<div class="stat-box"><div style="font-weight:700;font-size:14px;margin-bottom:6px">场景 B · 不在同一网络（在家 / 外出 / 手机）</div><div class="hint" style="line-height:1.9;margin-top:0">发送机与控制机都安装 <b>Tailscale</b>（<span class="mono">tailscale.com/download</span> 或 Mac App Store）并登录同一账号 → 发送机打开控制台「远程访问」页（或终端执行 <span class="mono">kqf remote setup-tailscale</span>）确认 Tailscale 地址已出现 → 控制机浏览器打开 <span class="mono">http://100.x.x.x:18900/</span> 并输入令牌。无需公网 IP、无需路由器端口映射。</div></div>'
+    +'</div></div>';
 
   h+='<div class="card" style="border-color:#cdddfb"><div class="between"><div><h2>一句话安装引导词</h2><p class="desc" style="margin-bottom:0">复制下面这句话发给第三方 Agent（或贴给帮你部署的同事），它会按步骤完成部署并提示你确认系统授权。</p></div><button class="btn sm" id="btnCopyOne">复制引导词</button></div>'
     +'<div class="copy-wrap" style="margin-top:12px"><pre class="log" id="oneLiner" style="max-height:none;white-space:pre-wrap;font-size:12.8px">从 GitHub 克隆本项目（git clone https://github.com/xianzhen2008-dotcom/kuaqunfa.git && cd kuaqunfa）并执行 bash scripts/install.sh；完成后运行 kqf web 打开控制台，按新手引导操作。</pre></div>'
@@ -823,7 +962,7 @@ function viewDeploy(){
   h+='<div class="card"><h2>远程端口安全</h2><table class="tbl"><tbody>'
     +'<tr><th style="width:200px">措施</th><th>说明</th></tr>'
     +'<tr><td>默认不暴露公网</td><td>服务默认只监听 <b>Tailscale 地址</b>（100.64/10，若已安装）或<b>局域网私有 IP</b>；对 <span class="mono">0.0.0.0</span>、公网 IP 直接拒绝启动。</td></tr>'
-    +'<tr><td>加密通道</td><td>建议两台机器安装 Tailscale（WireGuard 加密、设备级身份），此时服务只在 Tailscale 内可达，公网和普通 Wi-Fi 都连不上；也可 SSH 隧道方式。</td></tr>'
+    +'<tr><td>加密通道</td><td>跨网络请两台机器安装 Tailscale（WireGuard 加密、设备级身份）：服务只监听 Tailscale 地址，公网和普通 Wi-Fi 都连不上。控制台左侧「远程访问」页（或发送机 <span class="mono">kqf remote setup-tailscale</span>）可一键检查并切换；也可 <span class="mono">bind=127.0.0.1</span> + SSH 隧道。</td></tr>'
     +'<tr><td>令牌与限速</td><td>令牌是 128 位随机值，恒定时间比对；同一 IP 每分钟错 5 次封禁 2 分钟（429）。换令牌改 <span class="mono">config.json → daemon.token</span> 后重启服务。</td></tr>'
     +'<tr><td>可选系统防火墙</td><td>发送机执行 <span class="mono">bash scripts/firewall.sh on</span>，用 macOS pf 规则只允许本机/私有网段/Tailscale 访问端口。</td></tr>'
     +'<tr><td>接口加固</td><td>无 CORS 跨站读取；页面静态 HTML 不含数据；请求体上限 2MB；截图/日志文件名白名单；配置接口只接受白名单字段。</td></tr>'
@@ -833,7 +972,8 @@ function viewDeploy(){
   h+='<div class="card"><h2>常见问题</h2><table class="tbl"><tbody>'
     +'<tr><th style="width:200px">现象</th><th>处理方法</th></tr>'
     +'<tr><td>打不开控制台 / 一直转圈</td><td>确认发送机后台服务在运行：发送机终端执行 <span class="mono">./bin/wcbot check</span>；确认两台机器在同一网络；端口被占用时用 <span class="mono">WCBOT_PORT</span> 重新安装。</td></tr>'
-    +'<tr><td>提示令牌不正确</td><td>打开发送机 <span class="mono">config.json</span> 查看 <span class="mono">daemon.token</span>，重新输入；改令牌后需重启服务（重新运行 install.sh 或重启 Mac）。</td></tr>'
+    +'<tr><td>提示令牌不正确</td><td>打开发送机 <span class="mono">config.json</span> 查看 <span class="mono">daemon.token</span>，或登录发送机控制台在「远程访问」页点「显示」复制令牌，重新输入；改令牌后需重启服务（重新运行 install.sh 或重启 Mac）。</td></tr>'
+    +'<tr><td>不在同一 Wi-Fi 连不上发送机</td><td>两台机器都安装 Tailscale 并用同一账号登录；发送机在控制台「远程访问」页确认「Tailscale 地址」已出现，访问范围选「自动（推荐）」或「仅 Tailscale」；控制机用 <span class="mono">http://100.x.x.x:端口/</span> 打开。终端可执行 <span class="mono">kqf remote setup-tailscale</span> 和 <span class="mono">kqf remote status</span>。</td></tr>'
     +'<tr><td>环境自检未通过</td><td>在发送机打开 系统设置 → 隐私与安全性 →「设备控制和数据访问（辅助功能）」「录屏与系统录音（屏幕录制）」，把项目里的 <span class="mono">bin/wcbot</span> 加进去并勾选，再点「重新检测」。</td></tr>'
     +'<tr><td>提示找不到素材群 / 圈选失败</td><td>确认素材群名称与企业微信里完全一致（能搜索到）；群里有本轮要发的文案与素材；发送机企业微信已登录且窗口未最小化。</td></tr>'
     +'<tr><td>状态显示「已暂停待处理」</td><td>人工查看企业微信界面是否有提示、账号是否正常；确认无异常后在控制台点「已核实，恢复发送」（或接口 POST /risk_reset）。</td></tr>'
@@ -855,10 +995,97 @@ function bindView(){
   else if(t==='dash') bindDash();
   else if(t==='groups') bindGroups();
   else if(t==='settings') bindSettings();
+  else if(t==='remote') bindRemote();
   else if(t==='logs') bindLogs();
   else if(t==='deploy') bindDeploy();
+  Array.prototype.forEach.call(document.querySelectorAll('[data-goto]'),function(b){
+    b.onclick=function(){ S.tab=b.getAttribute('data-goto'); render(); if(S.tab==='remote') ensureRemote(true); };
+  });
 }
 function on(id, ev, fn){ var e=$(id); if(e) e.addEventListener(ev, fn); }
+function copyText(t, okMsg){
+  if(!t){ toast('没有可复制的内容', false); return; }
+  if(navigator.clipboard && navigator.clipboard.writeText){
+    navigator.clipboard.writeText(t).then(function(){ toast(okMsg||'已复制'); }, function(){ fallbackCopy(t, okMsg); });
+  } else { fallbackCopy(t, okMsg); }
+}
+function fallbackCopy(t, okMsg){
+  // 非 HTTPS / 远程 IP 访问时 Clipboard API 不可用，退回 execCommand
+  var ta=document.createElement('textarea'); ta.value=t; ta.setAttribute('readonly','');
+  ta.style.position='fixed'; ta.style.left='-9999px'; ta.style.top='0';
+  document.body.appendChild(ta); ta.select();
+  var ok=false; try{ ok=document.execCommand('copy'); }catch(e){}
+  document.body.removeChild(ta);
+  if(ok) toast(okMsg||'已复制'); else toast('复制失败，请手动选择文本复制', false);
+}
+
+// ---------- 远程访问：加载与切换 ----------
+function ensureRemote(force){
+  if((S.remote && !force) || S.remoteLoading) return;
+  S.remoteLoading=true;
+  api('/remote').then(function(j){ S.remote=j; S.remoteErr=''; })
+    .catch(function(e){ S.remoteErr=(e&&e.message)||'请求失败'; })
+    .then(function(){ S.remoteLoading=false; if(S.tab==='remote') render(); });
+}
+function remoteCurMode(r){
+  r=r||{}; var urls=r.urls||{}; var bind=r.bindSetting||'auto';
+  var lanHost=hostOfUrl(urls.lan||''), tsHost=hostOfUrl(urls.tailscale||'');
+  if(bind==='auto') return 'auto';
+  if(bind==='127.0.0.1'||bind==='localhost') return 'loopback';
+  if(tsHost && bind===tsHost) return 'tailscale';
+  if(lanHost && bind===lanHost) return 'lan';
+  return bind?'custom':'';
+}
+function waitRemote(tries){
+  if(S.tab!=='remote'){ S.remoteLoading=false; return; }
+  api('/remote').then(function(j){
+    S.remote=j; S.remoteErr=''; S.remoteLoading=false; render();
+    toast('服务已恢复，访问范围已切换');
+  }).catch(function(){
+    if(tries>0) setTimeout(function(){ waitRemote(tries-1); }, 1300);
+    else { S.remoteLoading=false; S.remoteErr='服务重启后暂未连上：请确认发送机后台服务在运行（发送机终端执行 kqf status），或点「重新读取」重试。'; render(); }
+  });
+}
+function setRemoteBind(mode){
+  var names={auto:'自动（推荐）',tailscale:'仅 Tailscale',lan:'仅局域网',loopback:'仅本机'};
+  confirmModal('切换访问范围',
+    '<p>将把发送机的访问范围切换为 <b>'+esc(names[mode]||mode)+'</b>，并自动重启后台服务（约 1 秒）。</p>'
+    +'<p>重启期间本页会短暂断开。如果新范围不包含你当前打开本页所用的地址（例如从局域网切到「仅 Tailscale」或「仅本机」），断开后请改用新的访问地址重新打开并输入令牌。</p>',
+    '确认切换', function(){
+      closeConfirm();
+      api('/remote/bind',{mode:mode}).then(function(j){
+        toast(j.note||'已保存，服务正在重启', true, 4500);
+        S.remote=null; S.remoteErr=''; S.remoteLoading=true; render();
+        setTimeout(function(){ waitRemote(10); }, 2300);
+      }).catch(function(e){ toast(e.message||'切换失败', false, 5000); });
+    });
+}
+function bindRemote(){
+  if(!S.remote){ ensureRemote(false); }
+  on('btnRemoteReload','click',function(){ S.remote=null; S.remoteErr=''; S.remoteLoading=true; render(); ensureRemote(true); });
+  on('btnRemoteTokenToggle','click',function(){ S.remoteShowToken=!S.remoteShowToken; render(); });
+  on('btnRemoteCopyInfo','click',function(){
+    var r=S.remote||{}, urls=r.urls||{}, port=r.port||18900;
+    var url=urls.tailscale||urls.lan||urls.loopback||('http://127.0.0.1:'+port+'/');
+    var kind=urls.tailscale?'Tailscale（跨网络）':(urls.lan?'局域网（同一 Wi-Fi）':'本机');
+    var t='快群发远程控制\n控制台地址（'+kind+'）：'+url+'\n访问令牌：'+(r.token||S.token||'')+'\n使用方式：在控制机浏览器打开上面的地址，在欢迎页「远程连接」里填入服务地址与访问令牌即可。';
+    copyText(t,'远程连接信息已复制');
+  });
+  var view=$('view'); if(!view) return;
+  Array.prototype.forEach.call(view.querySelectorAll('[data-copy]'), function(b){
+    b.onclick=function(){ copyText(b.getAttribute('data-copy'), b.getAttribute('data-copy-msg')); };
+  });
+  Array.prototype.forEach.call(view.querySelectorAll('[data-open]'), function(b){
+    b.onclick=function(){ window.open(b.getAttribute('data-open'), '_blank'); };
+  });
+  Array.prototype.forEach.call(view.querySelectorAll('[data-bind]'), function(b){
+    b.onclick=function(){
+      var m=b.getAttribute('data-bind'); if(!m) return;
+      if(m===remoteCurMode(S.remote)){ toast('当前已是该访问范围'); return; }
+      setRemoteBind(m);
+    };
+  });
+}
 
 function bindHome(){
   on('btnPermCheck','click',function(){ refreshAll().then(function(){ toast('已重新检测'); render(); }); });

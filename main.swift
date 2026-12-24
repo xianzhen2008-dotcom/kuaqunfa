@@ -2873,7 +2873,7 @@ func cmdMulti(_ st: Settings, groupsPath: String, dataDir: String, dry: Bool, ye
 
 
 // ============================== 版本 · 绑定解析 · 鉴权防护 ==============================
-let KQ_VERSION = "1.3.1"
+let KQ_VERSION = "1.4.0"
 let KQ_DEFAULT_UPDATE_URL = "https://raw.githubusercontent.com/xianzhen2008-dotcom/kuaqunfa/main/update.json"
 let KQ_FALLBACK_UPDATE_URL = "https://cdn.jsdelivr.net/gh/xianzhen2008-dotcom/kuaqunfa@main/update.json"
 
@@ -2988,9 +2988,9 @@ func isPrivateOrLocalIP(_ ip: String) -> Bool {
 }
 
 /// bind=auto：优先 Tailscale 地址（100.64/10 的 utun），其次局域网私有 IP，最后仅本机回环
-func autoBindIP() -> String {
+func localIPs() -> (tailscale: String?, lan: String?) {
     var ifaddr: UnsafeMutablePointer<ifaddrs>? = nil
-    guard getifaddrs(&ifaddr) == 0, let first = ifaddr else { return "127.0.0.1" }
+    guard getifaddrs(&ifaddr) == 0, let first = ifaddr else { return (nil, nil) }
     defer { freeifaddrs(ifaddr) }
     var ts: String? = nil
     var lan: String? = nil
@@ -3011,7 +3011,48 @@ func autoBindIP() -> String {
         }
         p = cur.pointee.ifa_next
     }
-    return ts ?? lan ?? "127.0.0.1"
+    return (ts, lan)
+}
+func autoBindIP() -> String {
+    let ips = localIPs()
+    return ips.tailscale ?? ips.lan ?? "127.0.0.1"
+}
+func tailscaleIPAddress() -> String? { localIPs().tailscale }
+func lanIPAddress() -> String? { localIPs().lan }
+
+/// 远程访问信息：当前监听地址、局域网/Tailscale 可用地址、令牌、Tailscale 安装状态
+func remoteObj(_ st: Settings) -> [String: Any] {
+    let ips = localIPs()
+    let port = st.daemonPort
+    let bound = gBoundIP.isEmpty ? (resolveBind(st.daemonBind, allowAny: false) ?? "") : gBoundIP
+    var urls: [String: String] = ["loopback": "http://127.0.0.1:\(port)/"]
+    if !bound.isEmpty { urls["listening"] = "http://\(bound):\(port)/" }
+    if let l = ips.lan { urls["lan"] = "http://\(l):\(port)/" }
+    if let t = ips.tailscale { urls["tailscale"] = "http://\(t):\(port)/" }
+    let cliPaths = ["/Applications/Tailscale.app", "/usr/local/bin/tailscale", "/opt/homebrew/bin/tailscale", "/Applications/Tailscale.app/Contents/MacOS/Tailscale"]
+    let tsInstalled = cliPaths.contains { FileManager.default.fileExists(atPath: $0) }
+    return [
+        "ok": true,
+        "version": KQ_VERSION,
+        "host": Host.current().localizedName ?? "",
+        "bindSetting": st.daemonBind,
+        "listening": bound,
+        "port": port,
+        "urls": urls,
+        "tailscale": ["installed": tsInstalled, "ip": ips.tailscale ?? "", "connected": ips.tailscale != nil],
+        "token": st.daemonToken,
+    ]
+}
+
+/// 保存 daemon.bind（auto / 具体 IP），并异步让 LaunchAgent 重启生效
+func writeDaemonBind(_ target: String) -> Bool {
+    guard let data = FileManager.default.contents(atPath: gDaemonCfgPath),
+          var root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return false }
+    var dm = root["daemon"] as? [String: Any] ?? [:]
+    dm["bind"] = target
+    root["daemon"] = dm
+    guard let d = try? JSONSerialization.data(withJSONObject: root, options: [.prettyPrinted, .sortedKeys]) else { return false }
+    return (try? d.write(to: URL(fileURLWithPath: gDaemonCfgPath))) != nil
 }
 
 /// 只允许回环/私有网段/Tailscale；0.0.0.0、公网地址需显式 --allow-any-bind
@@ -3393,6 +3434,8 @@ func apiDocObj() -> [String: Any] {
             ["method":"POST","path":"/stop","auth":true,"desc":"安全停止（当前步骤收尾，不发半截）"],
             ["method":"POST","path":"/risk_reset","auth":true,"desc":"人工确认无异常后，解除「已暂停待处理」"],
             ["method":"POST","path":"/reset_progress","auth":true,"desc":"清空发送进度（非运行中）"],
+            ["method":"GET","path":"/remote","auth":true,"desc":"远程访问信息：bindSetting/listening/port/urls{loopback,lan,tailscale,listening}/tailscale{installed,ip,connected}/token"],
+            ["method":"POST","path":"/remote/bind","auth":true,"desc":"切换访问范围 {\"mode\":\"auto|tailscale|lan|loopback\"}，写入 daemon.bind 并约 1 秒后自动重启生效；未检测到对应地址返回 409"],
             ["method":"GET","path":"/shot?name=multi-picked-r1.png","auth":true,"desc":"读取 data/debug 下的 png 截图"],
         ],
         "examples": [
@@ -3514,6 +3557,36 @@ func handleDaemonConn(_ cfd: Int32, st: Settings, groupsPath: String, dataDir: S
     case ("POST", "/risk_reset"):
         let (code, obj) = daemonResetRisk(dataDir)
         sendJSON(cfd, code, obj)
+    case ("GET", "/remote"):
+        sendJSON(cfd, 200, remoteObj(stNow))
+    case ("POST", "/remote/bind"):
+        let mode = (bodyObj["mode"] as? String) ?? ""
+        var target = ""
+        switch mode {
+        case "auto": target = "auto"
+        case "loopback": target = "127.0.0.1"
+        case "lan":
+            guard let l = lanIPAddress() else { sendJSON(cfd, 409, ["ok": false, "error": "未检测到可用的局域网私有地址"]); close(cfd); return }
+            target = l
+        case "tailscale":
+            guard let t = tailscaleIPAddress() else {
+                sendJSON(cfd, 409, ["ok": false, "error": "未检测到 Tailscale 地址：请先在发送机的 Tailscale App 中登录并连接，再回来重试"])
+                close(cfd); return
+            }
+            target = t
+        default:
+            sendJSON(cfd, 400, ["ok": false, "error": "mode 只能是 auto / lan / tailscale / loopback"])
+            close(cfd); return
+        }
+        guard writeDaemonBind(target) else { sendJSON(cfd, 500, ["ok": false, "error": "写入配置失败"]); close(cfd); return }
+        // 异步重启 LaunchAgent 让绑定生效（自重启约 1 秒后发生；若当前不是 LaunchAgent 启动的，可在终端执行 kqf restart）
+        DispatchQueue.global().asyncAfter(deadline: .now() + 0.6) {
+            let p = Process()
+            p.executableURL = URL(fileURLWithPath: "/bin/launchctl")
+            p.arguments = ["kickstart", "-k", "gui/\(getuid())/com.wcbot.daemon"]
+            try? p.run()
+        }
+        sendJSON(cfd, 200, ["ok": true, "bind": target, "restarting": true, "note": "已保存访问范围（\(target)），服务将在约 1 秒后自动重启生效"])
     case ("GET", "/config"):
         sendJSON(cfd, 200, ["ok": true, "config": configObj(stNow)])
     case ("POST", "/config"):

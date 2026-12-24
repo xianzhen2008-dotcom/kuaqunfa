@@ -55,7 +55,8 @@ if [ "$DRY" = "1" ]; then
   say "  5. 安全：默认只监听 Tailscale 或局域网私有 IP（拒绝 0.0.0.0/公网绑定），可选启用 pf 端口防火墙"
   say "  6. 可选 sudo pmset -a sleep 0 disksleep 0 displaysleep 1 womp 1（系统不睡、屏幕可熄）"
   say "  7. 注册终端命令 kqf（放到 /usr/local/bin 或 ~/.local/bin）"
-  say "  8. 打印 Web 控制台地址与 kqf 命令（kqf web / kqf status / kqf help）"
+  say "  8. 可选：远程访问向导（Tailscale 跨网络访问配置；也可在 Web 控制台「远程访问」页完成）"
+  say "  9. 打印 Web 控制台地址与 kqf 命令（kqf web / kqf status / kqf help）"
   exit 0
 fi
 
@@ -185,6 +186,15 @@ if [ ! -e /usr/local/bin/kqf ]; then
   mkdir -p "${HOME}/.local/bin"
   ln -sf "${ROOT}/scripts/kqf" "${HOME}/.local/bin/kqf"
   say "✓ 已安装命令：${HOME}/.local/bin/kqf（若提示找不到 kqf，把 export PATH=\"\$HOME/.local/bin:\$PATH\" 加到 ~/.zshrc 后重开终端）"
+fi
+
+say "== 远程访问配置（跨网络使用）=="
+printf "是否现在配置跨网络远程访问（Tailscale，推荐；也可稍后在控制台「远程访问」页配置）？(y/N)："
+read -r ansremote || true
+if [ "${ansremote:-}" = "y" ] || [ "${ansremote:-}" = "Y" ]; then
+  bash "${ROOT}/scripts/kqf" remote setup-tailscale || say "⚠ Tailscale 配置未完成：可稍后在 Web 控制台「远程访问」页按图文引导操作"
+else
+  say "已跳过：之后可在 Web 控制台左侧「远程访问」页查看地址/令牌、切换访问范围或按引导配置 Tailscale。"
 fi
 
 say "== 5/5 24 小时运行与息屏 =="
