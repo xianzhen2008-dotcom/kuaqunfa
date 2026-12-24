@@ -891,7 +891,9 @@ function viewDeploy(){
 '   - 引导把 <项目>/bin/wcbot 加入 系统设置→隐私与安全性→设备控制和数据访问（辅助功能）、录屏与系统录音（屏幕录制）（需人工点确认）',
 '   - 写入 ~/Library/LaunchAgents/com.wcbot.daemon.plist（RunAtLoad+KeepAlive，常驻）',
 '   - 询问是否设置 pmset：系统不休眠、屏幕 1 分钟熄灭（需 sudo）',
-'   - 询问是否配置远程访问：跨网络使用会引导安装/登录 Tailscale，并把 daemon.bind 设为 auto（优先监听 Tailscale 地址，其次局域网私有 IP）',
+'   - 自动安装 Tailscale（优先 Homebrew cask，失败或没有 Homebrew 时下载官方 macOS 安装包到 /Applications）',
+'   - 引导登录 Tailscale（同一账号，输入 s 可跳过），登录成功后把 daemon.bind 设为 auto 并重启服务监听 Tailscale 地址',
+'   - 安装结束打印环境部署清单：权限 / 服务 / Tailscale / 监听地址 / 控制台地址 / 令牌位置 / 控制机与手机连接方式',
 '   - 端口被占用时：WCBOT_PORT=28901 bash scripts/install.sh',
 '3. 读取令牌：python3 -c "import json;print(json.load(open(\'config.json\'))[\'daemon\'][\'token\'])"',
 '4. 验证：curl -s -H "X-Token: $TOKEN" http://127.0.0.1:18900/status',
@@ -944,7 +946,7 @@ function viewDeploy(){
     +'<b>网络</b><span>同一 Wi-Fi 直接走局域网；不在同一网络（在家/外出）用同一个 Tailscale 网络。<b>不要把端口映射到公网。</b> <button class="btn sm" data-goto="remote" style="margin-left:4px">打开远程访问配置</button></span></div></div>'
     +'<div class="card"><h2>三步完成发送机部署</h2><div style="font-size:13.5px;line-height:1.9">'
     +'<div><b>1.</b> 准备一台 Mac，登录企业微信，主窗口保持打开不最小化。</div>'
-    +'<div><b>2.</b> 终端执行一键安装：<div class="mono" style="background:#0b1220;color:#d5e2f7;border-radius:8px;padding:8px 10px;margin:6px 0">git clone https://github.com/xianzhen2008-dotcom/kuaqunfa.git &amp;&amp; cd kuaqunfa &amp;&amp; bash scripts/install.sh</div>自动编译、生成令牌、引导系统授权、安装常驻服务并注册 <span class="mono">kqf</span> 命令。</div>'
+    +'<div><b>2.</b> 终端执行一键安装：<div class="mono" style="background:#0b1220;color:#d5e2f7;border-radius:8px;padding:8px 10px;margin:6px 0">git clone https://github.com/xianzhen2008-dotcom/kuaqunfa.git &amp;&amp; cd kuaqunfa &amp;&amp; bash scripts/install.sh</div>自动编译、生成令牌、引导系统授权、安装常驻服务、<b>自动安装 Tailscale 并引导登录</b>、注册 <span class="mono">kqf</span> 命令。</div>'
     +'<div><b>3.</b> 运行 <span class="mono">kqf web</span> 打开控制台（本机自动免密）→ 按「新手引导」走完 6 步即可开始。</div>'
     +'<div class="hint">常用命令：<span class="mono">kqf</span> 菜单 · <span class="mono">kqf web</span> 网页面板 · <span class="mono">kqf status</span> 状态 · <span class="mono">kqf token</span> 远程令牌 · <span class="mono">kqf remote</span> 远程访问 · <span class="mono">kqf help</span> 全部命令。端口被占用会自动换空闲端口（默认 18900 起）。</div>'
     +'</div></div></div>';

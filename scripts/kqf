@@ -103,8 +103,88 @@ cmd_perm() {
 }
 
 
-tailscale_ip() { ifconfig 2>/dev/null | awk '$1=="inet" && $2 ~ /^100\./ {print $2; exit}'; }
+TS_APP="${KQ_TS_APP:-/Applications/Tailscale.app}"
+TS_ZIP_URL="${KQ_TS_ZIP_URL:-https://pkgs.tailscale.com/stable/Tailscale-latest-macos.zip}"
+ts_ip_now() { ifconfig 2>/dev/null | awk '$1=="inet" && $2 ~ /^100\./ {split($2,a,"."); if (a[2]+0>=64 && a[2]+0<=127) {print $2; exit}}'; }
+tailscale_ip() { ts_ip_now; }
 lan_ip() { ipconfig getifaddr en0 2>/dev/null || ipconfig getifaddr en1 2>/dev/null || true; }
+ts_installed() {
+  [ -d "${TS_APP}" ] && return 0
+  [ -d "/Applications/Tailscale.app" ] && return 0
+  command -v tailscale >/dev/null 2>&1 && return 0
+  return 1
+}
+ts_open_app() {
+  [ -n "${KQ_TS_NO_OPEN:-}" ] && return 0
+  open -a "${TS_APP}" 2>/dev/null || open -a Tailscale 2>/dev/null || true
+}
+# 自动安装 Tailscale：优先 Homebrew cask，失败或无 Homebrew 时下载官方 macOS 安装包并复制到 /Applications
+install_tailscale_auto() {
+  if ts_installed; then echo "✓ 已安装 Tailscale"; return 0; fi
+  echo "未检测到 Tailscale，开始自动安装…"
+  local ok=0
+  if command -v brew >/dev/null 2>&1; then
+    echo "→ 使用 Homebrew 安装 Tailscale（brew install --cask tailscale-app）…"
+    if HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK=1 brew install --cask tailscale-app; then
+      ts_installed && ok=1
+    fi
+    [ "$ok" = "1" ] || echo "⚠ Homebrew 安装未成功，改用 Tailscale 官方安装包…"
+  else
+    echo "（未检测到 Homebrew，改用 Tailscale 官方安装包）"
+  fi
+  if [ "$ok" != "1" ]; then
+    local tmpd x_app
+    tmpd="$(mktemp -d "${TMPDIR:-/tmp}/kq-ts.XXXXXX" 2>/dev/null)" || { echo "✗ 无法创建临时目录"; return 1; }
+    echo "→ 下载 Tailscale 官方安装包：${TS_ZIP_URL}"
+    if curl -fsSL --retry 2 --connect-timeout 15 --max-time 600 -o "${tmpd}/ts.zip" "${TS_ZIP_URL}"; then
+      mkdir -p "${tmpd}/x"
+      if command -v ditto >/dev/null 2>&1; then ditto -x -k "${tmpd}/ts.zip" "${tmpd}/x" 2>/dev/null || unzip -q -o "${tmpd}/ts.zip" -d "${tmpd}/x" 2>/dev/null
+      else unzip -q -o "${tmpd}/ts.zip" -d "${tmpd}/x" 2>/dev/null; fi
+      x_app="$(find "${tmpd}/x" -maxdepth 3 -name "Tailscale.app" -type d 2>/dev/null | head -1)"
+      if [ -n "${x_app}" ] && [ ! -e "${TS_APP}" ]; then
+        mkdir -p "$(dirname "${TS_APP}")" 2>/dev/null || true
+        if cp -R "${x_app}" "${TS_APP}" 2>/dev/null; then
+          xattr -dr com.apple.quarantine "${TS_APP}" 2>/dev/null || true
+          ok=1
+        else
+          echo "→ 复制到 $(dirname "${TS_APP}") 需要管理员权限，请输入开机密码（sudo）："
+          if sudo cp -R "${x_app}" "${TS_APP}"; then
+            xattr -dr com.apple.quarantine "${TS_APP}" 2>/dev/null || true
+            ok=1
+          fi
+        fi
+      fi
+    else
+      echo "⚠ 下载失败（请检查网络或代理；也可手动从 https://tailscale.com/download 下载）"
+    fi
+    rm -rf "${tmpd}" 2>/dev/null || true
+  fi
+  if [ "$ok" = "1" ]; then echo "✓ Tailscale 安装完成：${TS_APP}"; return 0; fi
+  echo "✗ Tailscale 自动安装失败：请手动从 https://tailscale.com/download 下载安装后，再运行 kqf remote setup-tailscale"
+  return 1
+}
+# 引导登录 Tailscale，直到出现 100.x 地址；输入 s 可跳过（返回 1）
+guide_tailscale_login() {
+  local ts a; ts="$(tailscale_ip)"
+  if [ -n "$ts" ]; then echo "✓ Tailscale 已连接：${ts}"; return 0; fi
+  echo
+  echo "== Tailscale 登录引导（约 1 分钟，免费账号）=="
+  echo "  1) 已为你打开 Tailscale 窗口（没弹出就手动执行：open -a Tailscale）"
+  echo "  2) 点窗口里的「Sign in / 登录」，在浏览器里用邮箱 / Google / Microsoft 任一方式完成登录授权"
+  echo "  3) 回到 Tailscale 窗口，确认状态显示 Connected（已连接）"
+  echo "  4) 若 macOS 提示「添加 VPN 配置 / 系统扩展 / 后台运行」，请点 允许 / 安装"
+  echo "  5) 控制机（另一台电脑或手机）也要安装 Tailscale 并用【同一个账号】登录，之后才能互连"
+  ts_open_app
+  while :; do
+    printf "完成登录后按回车检测 Tailscale 地址（输入 s 跳过，稍后可用 kqf remote setup-tailscale 继续）："
+    read -r a || a="s"
+    case "${a:-}" in s|S|skip) echo "已跳过 Tailscale 登录：稍后可在控制台左侧「远程访问」页继续，或运行 kqf remote setup-tailscale"; return 1;; esac
+    ts="$(tailscale_ip)"
+    [ -n "$ts" ] && { echo "✓ 检测到 Tailscale 地址：${ts}"; return 0; }
+    echo "  仍未检测到 100.x 地址。请确认：Tailscale 窗口显示 Connected、已完成浏览器授权；能正常打开 https://login.tailscale.com"
+    pgrep -x Tailscale >/dev/null 2>&1 || ts_open_app
+  done
+}
 
 cmd_remote_status() {
   local tok; tok="$(token)"
@@ -134,30 +214,21 @@ else: print("  Tailscale 地址：未安装（跨网络访问推荐安装，见 
 }
 
 cmd_remote_setup_tailscale() {
-  echo "== Tailscale 跨网络访问配置（免费、加密、无需公网 IP/端口映射）=="
+  echo "== Tailscale 跨网络访问配置（免费、点对点加密、无需公网 IP/端口映射）=="
+  # ① 自动安装 Tailscale（已安装则跳过）
+  if ! ts_installed; then
+    install_tailscale_auto || true
+  else
+    echo "✓ 已安装 Tailscale"
+  fi
+  # ② 登录引导：已连接则跳过
   local ts; ts="$(tailscale_ip)"
   if [ -z "$ts" ]; then
-    echo "尚未检测到 Tailscale 地址（100.x.x.x）。"
-    echo "① 发送机与控制机都安装 Tailscale 并登录同一账号："
-    echo "   brew install --cask tailscale   （或打开 https://tailscale.com/download 下载）"
-    if command -v brew >/dev/null 2>&1; then
-      printf "是否现在用 Homebrew 安装 Tailscale？(y/N)："; read -r a || true
-      if [ "${a:-}" = "y" ] || [ "${a:-}" = "Y" ]; then
-        brew install --cask tailscale || echo "⚠ Homebrew 安装失败，请手动从 https://tailscale.com/download 下载安装"
-        open -a Tailscale 2>/dev/null || true
-      fi
-    else
-      echo "   （未检测到 Homebrew：请手动从 https://tailscale.com/download 下载安装并打开）"
-      open "https://tailscale.com/download" 2>/dev/null || true
-    fi
-    echo "② 在 Tailscale App 里登录并开启连接；控制机安装同一账号登录。"
-    while :; do
-      printf "发送机 Tailscale 连接后按回车检测（Ctrl+C 退出）："; read -r _ || true
-      ts="$(tailscale_ip)"; [ -n "$ts" ] && break
-      echo "  仍未检测到 100.x 地址：可执行 open -a Tailscale 查看登录/连接状态后重试"
-    done
+    guide_tailscale_login || { echo "（未登录 Tailscale：本次跳过切换监听地址，其余部署不受影响）"; return 0; }
+    ts="$(tailscale_ip)"
   fi
-  echo "✓ 检测到 Tailscale 地址：$ts"
+  echo "✓ Tailscale 已连接：${ts}"
+  # ③ 访问范围设为 auto（优先监听 Tailscale 地址）并重启服务
   python3 - "${ROOT}/config.json" <<'PY'
 import json, sys
 p = sys.argv[1]; d = json.load(open(p, encoding="utf-8"))
@@ -168,16 +239,26 @@ PY
   launchctl kickstart -k "gui/${UID_NUM}/${LABEL}" 2>/dev/null || true
   local port url i
   port="$(cfg daemon.port)"; port="${port:-18900}"; url="http://${ts}:${port}/"
-  for i in 1 2 3 4 5 6; do sleep 0.7; curl --noproxy '*' -s --max-time 2 "${url}health" 2>/dev/null | grep -q '"service":"kuaqunfa"' && break; done
+  for i in 1 2 3 4 5 6 7 8; do sleep 0.7; curl --noproxy '*' -s --max-time 2 "${url}health" 2>/dev/null | grep -q '"service":"kuaqunfa"' && break; done
   if curl --noproxy '*' -s --max-time 2 "${url}health" 2>/dev/null | grep -q '"service":"kuaqunfa"'; then
     echo "✓ 已切换为 Tailscale 地址监听：${url}"
   else
     echo "⚠ 服务暂未响应：请运行 kqf restart（或 kqf start）后，用控制机访问 ${url}"
   fi
   echo
-  echo "控制机（登录同一 Tailscale 账号后）浏览器打开：${url}"
-  echo "访问令牌：$(token)"
+  echo "---------------- 远程控制怎么连 ----------------"
+  echo "发送机（这台 Mac）：已登录 Tailscale（${ts}），服务只监听 Tailscale 地址，公网和普通 Wi-Fi 都连不上。"
+  echo "控制机（另一台电脑）：① 安装 Tailscale（https://tailscale.com/download 或 Mac App Store）"
+  echo "                      ② 用同一个账号登录并连接"
+  echo "                      ③ 浏览器打开：${url}"
+  echo "                      ④ 在欢迎页「远程连接」填入访问令牌：$(token)"
+  echo "手机 / 平板：装 Tailscale App 登录同一账号，浏览器打开上面的地址 + 令牌即可查看进度、停止任务。"
   echo "提示：控制台左侧「远程访问」页可随时查看地址/令牌、切换访问范围（自动/仅 Tailscale/仅局域网/仅本机）"
+}
+
+cmd_remote_install_tailscale() {
+  if ts_installed; then echo "✓ 已安装 Tailscale：${TS_APP}"; return 0; fi
+  install_tailscale_auto
 }
 
 cmd_install() { echo "开始安装「快群发」后台服务（按终端提示操作，仅需一次）…"; echo; bash "${ROOT}/scripts/install.sh" "$@"; }
@@ -274,7 +355,8 @@ usage() {
   kqf install    首次安装（任意目录可执行；按提示授权即可，仅需一次）
   kqf perm       修复/校验系统授权（页面提示“设备控制和数据访问（辅助功能）未授权”时运行；会引导加入真实路径并复检）
   kqf remote     查看远程访问信息（局域网/Tailscale 地址、令牌、绑定方式）
-  kqf remote setup-tailscale   配置跨网络远程访问（引导安装/登录 Tailscale 并切换监听地址）
+  kqf remote setup-tailscale   配置跨网络远程访问：自动安装 Tailscale → 引导登录 → 切换为 Tailscale 地址监听并打印控制机连接方式
+  kqf remote install-tailscale 仅自动安装 Tailscale（Homebrew cask，失败则官方 macOS 安装包；安装脚本会调用）
   kqf web        打开 Web 控制台（未安装会自动先引导安装；--print 只打印地址）
   kqf status     查看运行状态：任务、进度、授权、发送保护、Web 地址
   kqf start      启动服务（未安装自动安装）  kqf stop  停止  kqf restart 重启
@@ -299,7 +381,7 @@ case "${1:-menu}" in
   ""|menu) exec "${ROOT}/menu.sh" ;;
   install) shift; cmd_install "$@" ;;
   perm|fixperm) cmd_perm ;;
-  remote) shift; case "${1:-status}" in status) cmd_remote_status ;; setup-tailscale|tailscale) cmd_remote_setup_tailscale ;; *) echo "用法：kqf remote [status|setup-tailscale]";; esac ;;
+  remote) shift; case "${1:-status}" in status) cmd_remote_status ;; setup-tailscale|tailscale) cmd_remote_setup_tailscale ;; install-tailscale) cmd_remote_install_tailscale ;; *) echo "用法：kqf remote [status|setup-tailscale|install-tailscale]";; esac ;;
   web) shift; cmd_web "${1:-}" ;;
   start) cmd_start ;;
   stop) cmd_stop ;;

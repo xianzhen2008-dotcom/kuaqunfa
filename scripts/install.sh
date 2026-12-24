@@ -6,7 +6,8 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd -P)"
 cd "${ROOT}" || exit 1
 BIN="${ROOT}/bin/wcbot"
 CFG="${ROOT}/config.json"
-TS_IP="$(command -v tailscale >/dev/null 2>&1 && tailscale ip -4 2>/dev/null | head -1 || true)"
+ts_ip_now() { ifconfig 2>/dev/null | awk '$1=="inet" && $2 ~ /^100\./ {split($2,a,"."); if (a[2]+0>=64 && a[2]+0<=127) {print $2; exit}}'; }
+TS_IP="$(ts_ip_now)"
 LAN_IP="$(ipconfig getifaddr en0 2>/dev/null || ipconfig getifaddr en1 2>/dev/null || true)"
 IP="${TS_IP:-${LAN_IP:-127.0.0.1}}"
 probe_port() {
@@ -55,8 +56,8 @@ if [ "$DRY" = "1" ]; then
   say "  5. 安全：默认只监听 Tailscale 或局域网私有 IP（拒绝 0.0.0.0/公网绑定），可选启用 pf 端口防火墙"
   say "  6. 可选 sudo pmset -a sleep 0 disksleep 0 displaysleep 1 womp 1（系统不睡、屏幕可熄）"
   say "  7. 注册终端命令 kqf（放到 /usr/local/bin 或 ~/.local/bin）"
-  say "  8. 可选：远程访问向导（Tailscale 跨网络访问配置；也可在 Web 控制台「远程访问」页完成）"
-  say "  9. 打印 Web 控制台地址与 kqf 命令（kqf web / kqf status / kqf help）"
+  say "  8. 自动安装 Tailscale（Homebrew cask，失败或没有 Homebrew 时下载官方 macOS 安装包）→ 引导登录同一账号 → 访问范围设为 auto 并重启服务监听 Tailscale 地址（登录步骤输入 s 可跳过）"
+  say "  9. 打印环境部署清单（权限 / 服务 / Tailscale / 控制台地址 / 令牌 / 控制机与手机连接方式）与 kqf 命令"
   exit 0
 fi
 
@@ -188,14 +189,10 @@ if [ ! -e /usr/local/bin/kqf ]; then
   say "✓ 已安装命令：${HOME}/.local/bin/kqf（若提示找不到 kqf，把 export PATH=\"\$HOME/.local/bin:\$PATH\" 加到 ~/.zshrc 后重开终端）"
 fi
 
-say "== 远程访问配置（跨网络使用）=="
-printf "是否现在配置跨网络远程访问（Tailscale，推荐；也可稍后在控制台「远程访问」页配置）？(y/N)："
-read -r ansremote || true
-if [ "${ansremote:-}" = "y" ] || [ "${ansremote:-}" = "Y" ]; then
-  bash "${ROOT}/scripts/kqf" remote setup-tailscale || say "⚠ Tailscale 配置未完成：可稍后在 Web 控制台「远程访问」页按图文引导操作"
-else
-  say "已跳过：之后可在 Web 控制台左侧「远程访问」页查看地址/令牌、切换访问范围或按引导配置 Tailscale。"
-fi
+say "== 自动安装 Tailscale 并配置跨网络远程访问（无需公网 IP / 端口映射）=="
+bash "${ROOT}/scripts/kqf" remote setup-tailscale || say "⚠ 远程访问配置未完成：可稍后在 Web 控制台左侧「远程访问」页继续，或运行 kqf remote setup-tailscale"
+TS_IP="$(ts_ip_now)"
+[ -n "${TS_IP}" ] && IP="${TS_IP}"
 
 say "== 5/5 24 小时运行与息屏 =="
 printf "把电源改为「系统不休眠、屏幕 1 分钟后熄灭」（需 sudo 密码）？(y/N)："
@@ -221,11 +218,47 @@ cat <<'TIP'
   · 脚本运行本身有 caffeinate -i，不会在任务期间睡；守护进程常驻由 LaunchAgent 保证
 TIP
 
-say "网络：$([ -n "${TS_IP}" ] && echo '检测到 Tailscale，服务将只监听 Tailscale 地址（公网与普通局域网均不可达）' || echo '未检测到 Tailscale，服务将只监听局域网私有地址；跨网远程建议安装 Tailscale 后重跑本脚本')"
+TS_IP="$(ts_ip_now)"; LAN_IP="$(ipconfig getifaddr en0 2>/dev/null || ipconfig getifaddr en1 2>/dev/null || true)"
+[ -n "${TS_IP}" ] && IP="${TS_IP}" || IP="${LAN_IP:-127.0.0.1}"
+show_deploy_summary() {
+  local st; st="$(curl --noproxy '*' -s --max-time 2 -H "X-Token: ${TOKEN}" "http://${IP}:${PORT}/status" 2>/dev/null || true)"
+  KQ_ST_JSON="${st}" python3 - "$PORT" "${TS_IP}" "${LAN_IP}" "${CFG}" "${IP}" <<'PY'
+import json, os, sys
+raw = os.environ.get("KQ_ST_JSON") or ""
+port, ts, lan, cfg, ip = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[5]
+try: d = json.loads(raw) if raw.strip() else {}
+except Exception: d = {}
+pm = d.get("perm") or {}; ok = bool(d)
+mark = lambda b: "✓" if b else "✗"
+bind = "auto"
+try: bind = (json.load(open(cfg, encoding="utf-8")).get("daemon") or {}).get("bind") or "auto"
+except Exception: pass
+print("")
+print("==================== 环境部署清单 ====================")
+print("  后台服务（LaunchAgent）：%s" % ("✓ 运行中" if ok else "✗ 未响应（可运行 kqf status 排查）"))
+if ok:
+    print("  系统授权：设备控制和数据访问（辅助功能）%s  录屏与系统录音（屏幕录制）%s  企业微信 %s" % (
+        mark(pm.get("ax")), mark(pm.get("screen")), mark(pm.get("wecom"))))
+print("  Tailscale：%s" % (("✓ 已安装并连接（本机地址 %s）" % ts) if ts else "⚠ 尚未登录/连接（稍后可运行 kqf remote setup-tailscale，或在控制台「远程访问」页继续）"))
+print("  当前监听：%s:%s（访问范围 %s：优先 Tailscale 地址，其次局域网）" % (ip, port, bind))
+print("")
+print("  ▸ 在发送机本机打开控制台：kqf web（自动免密；或浏览器访问 http://127.0.0.1:%s/）" % port)
+if ts:
+    print("  ▸ 控制机（另一台电脑，装 Tailscale 并登录同一账号）浏览器打开：")
+    print("      http://%s:%s/" % (ts, port))
+elif lan:
+    print("  ▸ 控制机（同一 Wi-Fi；跨网络需两台机器装 Tailscale 登录同一账号）：")
+    print("      http://%s:%s/" % (lan, port))
+print("  ▸ 访问令牌：在终端运行 kqf token，或在控制台左侧「远程访问」页点「显示」「复制」")
+print("  ▸ 控制机首次打开：在欢迎页「远程连接」填上面的地址 + 访问令牌 → 连接发送机")
+print("  ▸ 手机 / 平板：安装 Tailscale App 登录同一账号，浏览器打开上面的地址 + 令牌即可查看/停止")
+print("  ▸ 远程访问页（控制台左侧）：查看地址、复制令牌、切换访问范围（自动/仅 Tailscale/仅局域网/仅本机）")
+print("=====================================================")
+PY
+}
 say ""
 say "==================== 完成 ===================="
-say "打开控制台：kqf web    （本机自动免密；或浏览器访问 http://$IP:${PORT}/）"
-say "远程连接令牌：kqf token"
-say "全部终端命令：kqf help   （菜单 / 网页端 / 状态 / 启停 / 日志 / 更新 / 卸载）"
+show_deploy_summary
+say ""
+say "常用命令：kqf web 打开控制台 · kqf status 查看状态 · kqf token 查看令牌 · kqf help 全部命令 · kqf uninstall 卸载"
 say "API 方式（Agent）：./bin/wcbot remote -H $IP:${PORT} -t ${TOKEN} status|start|stop|log"
-say "卸载：kqf uninstall"

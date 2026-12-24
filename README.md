@@ -90,7 +90,8 @@ git clone https://github.com/xianzhen2008-dotcom/kuaqunfa.git && cd kuaqunfa && 
 | `kqf start` / `kqf stop` / `kqf restart` | 启停 / 重启后台常驻服务 |
 | `kqf token` | 查看访问令牌（远程连接 Web 用） |
 | `kqf remote [status]` | 查看远程访问信息：当前监听地址、局域网/Tailscale 地址、令牌、Tailscale 是否已连接 |
-| `kqf remote setup-tailscale` | 跨网络远程访问引导：检查/安装 Tailscale、等待 100.x 地址、把访问范围设为 `auto` 并打印连接地址与令牌 |
+| `kqf remote setup-tailscale` | 跨网络远程访问引导：自动安装 Tailscale（Homebrew cask，失败则官方 macOS 安装包）→ 引导登录（同一账号，可输入 `s` 跳过）→ 访问范围设为 `auto` 并重启服务 → 打印控制机/手机连接地址与令牌 |
+| `kqf remote install-tailscale` | 仅自动安装 Tailscale（供 `install.sh` 与排查使用） |
 | `kqf logs [n]` | 查看最近任务日志（默认 40 行） |
 | `kqf check` | 检查环境与系统授权（设备控制和数据访问（辅助功能） / 录屏与系统录音（屏幕录制） / 企业微信） |
 | `kqf update` | 拉取最新代码、重新编译并重启服务 |
@@ -119,7 +120,7 @@ git clone https://github.com/xianzhen2008-dotcom/kuaqunfa.git && cd kuaqunfa && 
 - **访问状态一眼看清**：顶部结论条直接说明当前谁能连进来（「已通过 Tailscale 提供访问」「当前仅局域网可访问，不在同一网络还连不上」「当前仅本机可访问」等），下面逐行列出 **Tailscale 地址 / 局域网地址 / 本机地址 / 访问令牌**，每行可一键复制，另有「复制远程连接信息」（地址 + 令牌 + 用法一句话，直接发给控制机粘贴）。
 - **访问范围（绑定）可切换**：四张卡片「自动（推荐） / 仅 Tailscale / 仅局域网 / 仅本机」，当前项带「当前」徽标；未检测到对应地址时禁用并标注原因（「需先连接 Tailscale」「未检测到局域网」）。点击后经确认弹窗提示「服务约 1 秒后自动重启、本页会短暂断开」，随后自动等待服务恢复并刷新状态。底层调用 `POST /remote/bind`，写入 `config.json → daemon.bind` 并 `launchctl kickstart -k` 重启 LaunchAgent。
 - **跨网络引导内置在页面里**：三步说明（发送机与控制机都安装 Tailscale 并登录同一账号 → 回本页刷新确认 Tailscale 地址出现、访问范围保持「自动」或选「仅 Tailscale」 → 控制机浏览器打开 `http://100.x.x.x:端口/` 并粘贴访问令牌），带 Tailscale 连接状态徽标（已连接/未连接/未安装）、备用命令 `kqf remote setup-tailscale` 与「连不上？按顺序排查」折叠说明。
-- **装机向导也带上了**：`scripts/install.sh` 新增「远程访问配置（跨网络使用）」步骤，直接调用 `kqf remote setup-tailscale`，无需事后手工翻文档。
+- **安装时自动装好 Tailscale 并引导登录**：`scripts/install.sh` 在服务启动后自动执行 `kqf remote setup-tailscale`——未安装则自动安装 Tailscale（优先 `brew install --cask tailscale-app`，Homebrew 失败或未安装时下载 `https://pkgs.tailscale.com/stable/Tailscale-latest-macos.zip` 并复制到 `/Applications`，权限不足再走 sudo），随后打印登录引导（Sign in → 浏览器授权 → 确认 Connected → 允许 VPN 配置/系统扩展），循环等待检测到 100.x 地址后自动把访问范围设为 `auto` 并重启服务；登录步骤可输入 `s` 跳过，稍后在控制台「远程访问」页或 `kqf remote setup-tailscale` 继续。安装最后输出「环境部署清单」（服务、系统授权、Tailscale 状态、监听地址、控制台地址、控制机与手机连接方式），并给出控制机/手机端的连接步骤。
 - **入口不再难找**：控制台新手引导页底部、欢迎页「远程连接」卡片、部署指南「两台机器分工 / 远程访问卡片 / 安全表 / 常见问题」均增加了指向「远程访问」页的入口或说明。
 - **接口**：`GET /remote` 返回 `{bindSetting, listening, port, urls:{loopback,lan,tailscale,listening}, tailscale:{installed,ip,connected}, token}`；`POST /remote/bind` 请求体 `{"mode":"auto|tailscale|lan|loopback"}`，成功返回 `{ok:true, bind, restarting:true, note}`，未检测到对应地址返回 409，非法 mode 返回 400。两个接口都需要 `X-Token`。
 - **说明**：绑定非 `auto` 的具体 IP 是静态的，换 Wi-Fi / Tailscale 重新分配地址后可能与新环境不符；日常建议保持 `auto`，它会按「Tailscale 优先 → 局域网私有 IP → 127.0.0.1」自动选择。切换访问范围后如果当前页面用旧地址打开会断开，需按页面提示改用新地址重新打开并输入令牌。
