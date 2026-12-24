@@ -1,6 +1,6 @@
 {
   "version": "1.4.0",
-  "notes": "- 新增非局域网远程控制：控制台左侧「远程访问」页，查看并一键复制 Tailscale/局域网/本机地址与访问令牌\n- 访问范围一键切换：自动（推荐）/ 仅 Tailscale / 仅局域网 / 仅本机，切换后自动重启生效\n- 跨网络用 Tailscale：同一账号登录即可远程控制，无需公网 IP、无需路由器开端口\n- 内置跨网络三步图文引导与「连不上」排查说明；欢迎页、新手引导、部署指南均加入口\n- 安装时自动安装 Tailscale（Homebrew cask 或官方安装包）并引导登录（可跳过），随后自动切到 Tailscale 地址监听；安装结束输出环境部署清单（权限/服务/Tailscale/控制台地址/令牌/控制机与手机连接方式）\n- 终端新增 kqf remote / kqf remote setup-tailscale / kqf remote install-tailscale",
+  "notes": "- 新增非局域网远程控制：控制台左侧「远程访问」页，查看并一键复制 Tailscale/局域网/本机地址与访问令牌\n- 访问范围一键切换：自动（推荐）/ 仅 Tailscale / 仅局域网 / 仅本机，切换后自动重启生效\n- 跨网络用 Tailscale：同一账号登录即可远程控制，无需公网 IP、无需路由器开端口\n- 内置跨网络三步图文引导与「连不上」排查说明；欢迎页、新手引导、部署指南均加入口\n- 安装时自动安装 Tailscale（官方 macOS 安装包免密安装，Homebrew cask 兜底）并引导登录（可跳过），随后自动切到 Tailscale 地址监听；安装结束输出环境部署清单（权限/服务/Tailscale/控制台地址/令牌/控制机与手机连接方式）\n- 终端新增 kqf remote / kqf remote setup-tailscale / kqf remote install-tailscale",
   "url": "https://github.com/xianzhen2008-dotcom/kuaqunfa/releases/tag/v1.4.0",
   "minVersion": "1.0.0",
   "announcement": {

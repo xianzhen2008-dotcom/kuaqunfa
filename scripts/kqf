@@ -118,23 +118,13 @@ ts_open_app() {
   [ -n "${KQ_TS_NO_OPEN:-}" ] && return 0
   open -a "${TS_APP}" 2>/dev/null || open -a Tailscale 2>/dev/null || true
 }
-# 自动安装 Tailscale：优先 Homebrew cask，失败或无 Homebrew 时下载官方 macOS 安装包并复制到 /Applications
+# 自动安装 Tailscale：优先官方 macOS 安装包（解压复制到 /Applications，管理员账号免密码），失败再用 Homebrew cask
 install_tailscale_auto() {
   if ts_installed; then echo "✓ 已安装 Tailscale"; return 0; fi
   echo "未检测到 Tailscale，开始自动安装…"
-  local ok=0
-  if command -v brew >/dev/null 2>&1; then
-    echo "→ 使用 Homebrew 安装 Tailscale（brew install --cask tailscale-app）…"
-    if HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK=1 brew install --cask tailscale-app; then
-      ts_installed && ok=1
-    fi
-    [ "$ok" = "1" ] || echo "⚠ Homebrew 安装未成功，改用 Tailscale 官方安装包…"
-  else
-    echo "（未检测到 Homebrew，改用 Tailscale 官方安装包）"
-  fi
-  if [ "$ok" != "1" ]; then
-    local tmpd x_app
-    tmpd="$(mktemp -d "${TMPDIR:-/tmp}/kq-ts.XXXXXX" 2>/dev/null)" || { echo "✗ 无法创建临时目录"; return 1; }
+  local ok=0 tmpd x_app
+  tmpd="$(mktemp -d "${TMPDIR:-/tmp}/kq-ts.XXXXXX" 2>/dev/null)"
+  if [ -n "${tmpd}" ]; then
     echo "→ 下载 Tailscale 官方安装包：${TS_ZIP_URL}"
     if curl -fsSL --retry 2 --connect-timeout 15 --max-time 600 -o "${tmpd}/ts.zip" "${TS_ZIP_URL}"; then
       mkdir -p "${tmpd}/x"
@@ -153,11 +143,19 @@ install_tailscale_auto() {
             ok=1
           fi
         fi
+      elif [ -z "${x_app}" ]; then
+        echo "⚠ 安装包内容异常（未找到 Tailscale.app）"
       fi
     else
-      echo "⚠ 下载失败（请检查网络或代理；也可手动从 https://tailscale.com/download 下载）"
+      echo "⚠ 官方安装包下载失败（请检查网络或代理）"
     fi
     rm -rf "${tmpd}" 2>/dev/null || true
+  fi
+  if [ "$ok" != "1" ] && command -v brew >/dev/null 2>&1; then
+    echo "→ 改用 Homebrew 安装 Tailscale（brew install --cask tailscale-app，可能提示输入开机密码）…"
+    if HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK=1 brew install --cask tailscale-app; then
+      ts_installed && ok=1
+    fi
   fi
   if [ "$ok" = "1" ]; then echo "✓ Tailscale 安装完成：${TS_APP}"; return 0; fi
   echo "✗ Tailscale 自动安装失败：请手动从 https://tailscale.com/download 下载安装后，再运行 kqf remote setup-tailscale"
@@ -356,7 +354,7 @@ usage() {
   kqf perm       修复/校验系统授权（页面提示“设备控制和数据访问（辅助功能）未授权”时运行；会引导加入真实路径并复检）
   kqf remote     查看远程访问信息（局域网/Tailscale 地址、令牌、绑定方式）
   kqf remote setup-tailscale   配置跨网络远程访问：自动安装 Tailscale → 引导登录 → 切换为 Tailscale 地址监听并打印控制机连接方式
-  kqf remote install-tailscale 仅自动安装 Tailscale（Homebrew cask，失败则官方 macOS 安装包；安装脚本会调用）
+  kqf remote install-tailscale 仅自动安装 Tailscale（官方 macOS 安装包免密安装，失败时 Homebrew cask 兜底）
   kqf web        打开 Web 控制台（未安装会自动先引导安装；--print 只打印地址）
   kqf status     查看运行状态：任务、进度、授权、发送保护、Web 地址
   kqf start      启动服务（未安装自动安装）  kqf stop  停止  kqf restart 重启

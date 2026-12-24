@@ -56,7 +56,7 @@ if [ "$DRY" = "1" ]; then
   say "  5. 安全：默认只监听 Tailscale 或局域网私有 IP（拒绝 0.0.0.0/公网绑定），可选启用 pf 端口防火墙"
   say "  6. 可选 sudo pmset -a sleep 0 disksleep 0 displaysleep 1 womp 1（系统不睡、屏幕可熄）"
   say "  7. 注册终端命令 kqf（放到 /usr/local/bin 或 ~/.local/bin）"
-  say "  8. 自动安装 Tailscale（Homebrew cask，失败或没有 Homebrew 时下载官方 macOS 安装包）→ 引导登录同一账号 → 访问范围设为 auto 并重启服务监听 Tailscale 地址（登录步骤输入 s 可跳过）"
+  say "  8. 自动安装 Tailscale（下载官方 macOS 安装包解压到 /Applications，失败时用 Homebrew cask 兜底）→ 引导登录同一账号 → 访问范围设为 auto 并重启服务监听 Tailscale 地址（登录步骤输入 s 可跳过）"
   say "  9. 打印环境部署清单（权限 / 服务 / Tailscale / 控制台地址 / 令牌 / 控制机与手机连接方式）与 kqf 命令"
   exit 0
 fi

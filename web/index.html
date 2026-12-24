@@ -891,7 +891,7 @@ function viewDeploy(){
 '   - 引导把 <项目>/bin/wcbot 加入 系统设置→隐私与安全性→设备控制和数据访问（辅助功能）、录屏与系统录音（屏幕录制）（需人工点确认）',
 '   - 写入 ~/Library/LaunchAgents/com.wcbot.daemon.plist（RunAtLoad+KeepAlive，常驻）',
 '   - 询问是否设置 pmset：系统不休眠、屏幕 1 分钟熄灭（需 sudo）',
-'   - 自动安装 Tailscale（优先 Homebrew cask，失败或没有 Homebrew 时下载官方 macOS 安装包到 /Applications）',
+'   - 自动安装 Tailscale（下载官方 macOS 安装包解压到 /Applications，免密码；失败时用 Homebrew cask 兜底）',
 '   - 引导登录 Tailscale（同一账号，输入 s 可跳过），登录成功后把 daemon.bind 设为 auto 并重启服务监听 Tailscale 地址',
 '   - 安装结束打印环境部署清单：权限 / 服务 / Tailscale / 监听地址 / 控制台地址 / 令牌位置 / 控制机与手机连接方式',
 '   - 端口被占用时：WCBOT_PORT=28901 bash scripts/install.sh',
